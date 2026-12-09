@@ -215,13 +215,13 @@ window.LINKTREE_CONFIG = {
   /* Icons: tennis, hiking, cooking, gaming, watch, cycling, book,        */
   /* swimming, music — plus anything else in the list at the top.         */
   interests: {
-    heading: "Off the clock",
+    heading: "My Free Time",
     items: [
       { label: "Tennis",   icon: "tennis" },
       { label: "Hiking",   icon: "hiking" },
       { label: "Cooking",  icon: "cooking" },
       { label: "Gaming",   icon: "gaming" },
-      { label: "Watches",  icon: "watch" },
+      { label: "Collecting Watches", icon: "watch" },
       { label: "Cycling",  icon: "cycling" },
       { label: "Reading",  icon: "book" },
       { label: "Swimming", icon: "swimming" },

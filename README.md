@@ -190,7 +190,7 @@ or as few addresses as you like — a single one works fine.
 
 ```js
 interests: {
-  heading: "Off the clock",
+  heading: "My Free Time",
   items: [
     { label: "Tennis", icon: "tennis" },
     { label: "Hiking", icon: "hiking" },
@@ -205,6 +205,9 @@ one by one they actually get read.
 Only light moves. The lit chip changes colour, lifts 2px and takes an accent
 ring — its box never changes size, so the cycle cannot reflow the page while
 someone is reaching for a link below it.
+
+The heading renders uppercase, so write it in ordinary case and let the CSS
+do that.
 
 The timer stops whenever nobody can see it: a hidden tab, or the section
 scrolled out of view (`IntersectionObserver`). With `prefers-reduced-motion`
