@@ -218,7 +218,7 @@ window.LINKTREE_CONFIG = {
     heading: "My Free Time",
     items: [
       { label: "Tennis",   icon: "tennis" },
-      { label: "Hiking",   icon: "hiking" },
+      { label: "Walking",  icon: "hiking" },
       { label: "Cooking",  icon: "cooking" },
       { label: "Gaming",   icon: "gaming" },
       { label: "Collecting Watches", icon: "watch" },
