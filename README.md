@@ -68,7 +68,9 @@ dependencies, no tracking — just three files you can drop on any static host.
 }
 ```
 
-Built-in icons: `github`, `linkedin`, `x`, `facebook`, `instagram`, `youtube`,
+Built-in icons: `tennis`, `hiking`, `cooking`, `gaming`, `watch`, `cycling`,
+`book`, `swimming`,
+`github`, `linkedin`, `x`, `facebook`, `instagram`, `youtube`,
 `telegram`, `whatsapp`, `medium`, `devto`, `dribbble`, `mastodon`, `scholar`,
 `academic`, `arxiv`, `researchgate`, `donate`, `coffee`, `mail`, `globe`, `blog`,
 `rss`, `docs`, `resume`,
@@ -183,6 +185,37 @@ has a copy button (the label flips to "Copied") and a compose button that
 opens the visitor's mail app. The popup closes on Esc, on a backdrop click,
 or via the close button, and returns focus to whatever opened it. Add as many
 or as few addresses as you like — a single one works fine.
+
+### Interests
+
+```js
+interests: {
+  heading: "Off the clock",
+  items: [
+    { label: "Tennis", icon: "tennis" },
+    { label: "Hiking", icon: "hiking" },
+  ],
+}
+```
+
+A wrapped cluster of chips with **one lit at a time**, stepping along the row
+and starting over. Nine tags handed over at once are a wall; walked through
+one by one they actually get read.
+
+Only light moves. The lit chip changes colour, lifts 2px and takes an accent
+ring — its box never changes size, so the cycle cannot reflow the page while
+someone is reaching for a link below it.
+
+The timer stops whenever nobody can see it: a hidden tab, or the section
+scrolled out of view (`IntersectionObserver`). With `prefers-reduced-motion`
+it never starts, and every chip simply sits in its resting colour — the
+resting state is the legible one, so nothing is lost.
+
+Icons available for these: `tennis`, `hiking`, `cooking`, `gaming`, `watch`,
+`cycling`, `book`, `swimming`, `music`, plus everything in the main list.
+They are drawn on the same 24x24 stroke grid as the link icons, which matters
+more than it sounds: a tennis *racket* reads as a magnifying glass at 15px,
+because the strings fall below the stroke width. It is a ball instead.
 
 ### Latest posts from your blog
 

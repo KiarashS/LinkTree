@@ -208,6 +208,28 @@ window.LINKTREE_CONFIG = {
   ],
 
   /* ---------------------------------------------------------------- */
+  /* What you do when you are not working. The chips light up one at a    */
+  /* time, in order, so the eye is walked through them instead of being   */
+  /* handed a wall of tags. Remove the block to drop the section.         */
+  /*                                                                      */
+  /* Icons: tennis, hiking, cooking, gaming, watch, cycling, book,        */
+  /* swimming, music — plus anything else in the list at the top.         */
+  interests: {
+    heading: "Off the clock",
+    items: [
+      { label: "Tennis",   icon: "tennis" },
+      { label: "Hiking",   icon: "hiking" },
+      { label: "Cooking",  icon: "cooking" },
+      { label: "Gaming",   icon: "gaming" },
+      { label: "Watches",  icon: "watch" },
+      { label: "Cycling",  icon: "cycling" },
+      { label: "Reading",  icon: "book" },
+      { label: "Swimming", icon: "swimming" },
+      { label: "Music",    icon: "music" },
+    ],
+  },
+
+  /* ---------------------------------------------------------------- */
   /* The newest posts, read live from the blog's feed. Atom or RSS both   */
   /* work. Remove `feed` to drop the section. Any failure (feed down,     */
   /* CORS, bad XML) leaves it out silently rather than showing an error.  */
