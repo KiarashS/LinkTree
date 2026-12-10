@@ -245,6 +245,70 @@ const contrast = (a, b) => {
     await page.waitForTimeout(2600);
   }
 
+  /* The interest walk plays once and then stops. It used to loop, which was
+     worse than no animation: a full pass took nine chips x 1.9s, scrolling
+     away restarted it from the first chip, and the eight unlit chips stayed
+     dimmed the whole time a visitor was reading them. Sample the lit chip
+     while it runs, then confirm nothing moves again. */
+  {
+    const litIndex = () => page.evaluate(() =>
+      [...document.querySelectorAll('.interest')].findIndex((c) => c.classList.contains('is-lit')));
+    const rested = () => page.evaluate(() => {
+      const s = document.querySelector('.interests');
+      return !!s && s.classList.contains('is-rested');
+    });
+
+    await page.reload();
+    await page.waitForSelector('.interest');
+    await page.evaluate(() => document.querySelector('.interests').scrollIntoView({ block: 'center' }));
+
+    const chips = await page.evaluate(() => document.querySelectorAll('.interest').length);
+    const seen = new Set();
+    for (let t = 0; t < 80; t++) {            // ~9s; the walk lands inside 6s
+      const k = await litIndex();
+      if (k >= 0) seen.add(k);
+      await page.waitForTimeout(100);
+    }
+    seen.size === chips
+      ? ok(`interest walk lit all ${chips} chips`)
+      : bad(`interest walk lit ${seen.size} of ${chips} chips`);
+
+    (await rested()) && (await litIndex()) < 0
+      ? ok('interest walk came to rest, every chip at full ink')
+      : bad('interest walk never came to rest');
+
+    /* Re-entry must not start it again — that restart was what kept the last
+       chips from ever lighting. */
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(500);
+    await page.evaluate(() => document.querySelector('.interests').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(2200);
+    const backLit = await litIndex();
+    backLit < 0 && (await rested())
+      ? ok('interest walk does not restart on re-entry')
+      : bad(backLit >= 0 ? 'interest walk restarted on re-entry — it is meant to play once'
+                         : 'interest walk lost its rested state on re-entry');
+  }
+
+  /* Reduced motion gets the end state immediately rather than a faster walk. */
+  {
+    const rm = await browser.newPage({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });
+    await rm.goto(PAGE);
+    await rm.waitForSelector('.interest');
+    await rm.evaluate(() => document.querySelector('.interests').scrollIntoView({ block: 'center' }));
+    let litEver = false;
+    for (let t = 0; t < 25; t++) {
+      if (await rm.evaluate(() => !!document.querySelector('.interest.is-lit'))) litEver = true;
+      await rm.waitForTimeout(100);
+    }
+    const settled = await rm.evaluate(() =>
+      document.querySelector('.interests').classList.contains('is-rested'));
+    settled && !litEver
+      ? ok('reduced motion: chips rest at full ink, no walk')
+      : bad(`reduced motion: rested=${settled}, any chip lit=${litEver}`);
+    await rm.close();
+  }
+
   /* The vCard may only carry destinations the page is actually offering.
      It used to be built from seo.sameAs, which lists canonical profiles
      whether or not they are linked — so commenting a row out of config.js

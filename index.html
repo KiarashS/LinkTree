@@ -1110,11 +1110,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   color: var(--accent-ink-to);
   transform: scale(1.12) rotate(-6deg);
 }
-/* No cycle without motion: every chip simply sits in its lit-legible
-   colour, and the JS never starts the timer. */
+/* Where the walk has finished. The chips are the content, so they end at
+   full ink — the highlight was an introduction to them, not a substitute for
+   being able to read them. */
+.interests.is-rested .interest { color: var(--text); }
+
+/* No walk without motion: the JS puts the section straight into its rested
+   state, which is the legible one anyway, and nothing fades on the way. */
 @media (prefers-reduced-motion: reduce) {
-  .interest { color: var(--text-soft); }
+  .interest, .interest svg { transition: none; }
   .interest.is-lit { transform: none; }
+  .interest.is-lit svg { transform: none; }
 }
 
 /* ==================================================================
@@ -2008,42 +2014,87 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       showToast('Contact card downloaded');
     });
 
-    /* ---------------- Interest cycle ----------------
-       Walks the lit chip along the row and starts over. It is a timer, so
-       it is stopped whenever nobody can see it: a hidden tab, or the
-       section scrolled out of view. Reduced motion skips it entirely and
-       leaves every chip in its resting state. */
-    (function interestCycle() {
-      var chips = [].slice.call(document.querySelectorAll('.interest'));
-      if (chips.length < 2) return;
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    /* ---------------- Interest walk ----------------
+       The spotlight walks the chips once, the first time the section comes
+       into view, and then stops for good: every chip ends at full ink and
+       nothing moves again.
 
-      var i = -1, timer = null;
-      function step() {
-        if (i >= 0) chips[i].classList.remove('is-lit');
-        i = (i + 1) % chips.length;
-        chips[i].classList.add('is-lit');
+       This used to loop. Two things were wrong with that. A full pass took
+       nine chips x 1.9s = 17s, far longer than anyone spends on a link page,
+       and scrolling away reset it to the first chip — so the last few
+       effectively never lit. And because the highlight worked by leaving
+       everything else dimmed, eight of the nine sat de-emphasised the whole
+       time a visitor was reading them, which is the opposite of what a list
+       like this needs. Playing once keeps the sequential reveal and ends in
+       the state the content actually wants. */
+    (function interestWalk() {
+      var section = document.querySelector('.interests');
+      if (!section) return;
+      var chips = [].slice.call(section.querySelectorAll('.interest'));
+      if (!chips.length) return;
+
+      /* Shorter than the .55s spring on purpose: the highlights overlap, so
+         what travels along the row is one wave rather than nine blinks. */
+      var STEP = 380;
+      var HOLD = 520;                 // the last chip holds before settling
+
+      function rest() {
+        chips.forEach(function (chip) { chip.classList.remove('is-lit'); });
+        section.classList.add('is-rested');
       }
-      function start() {
-        if (timer) return;
-        step();
-        timer = setInterval(step, 1900);
+
+      if (chips.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        rest();                       // the rested state is the legible one
+        return;
       }
-      function stop() {
-        if (!timer) return;
-        clearInterval(timer);
-        timer = null;
-        if (i >= 0) { chips[i].classList.remove('is-lit'); i = -1; }
+
+      var observer = null, inView = false, walked = false, running = false;
+
+      function walk() {
+        if (walked || !inView || document.hidden) return;
+        walked = true;
+        if (observer) observer.disconnect();
+        /* The section arrives on the entrance stagger, about a second after
+           render. Starting the walk when it first intersects would spend half
+           of it behind opacity 0, so wait for the section to land. */
+        if (!section.classList.contains('reveal')) { run(); return; }
+        section.addEventListener('animationend', function settled(event) {
+          if (event.target !== section) return;
+          section.removeEventListener('animationend', settled);
+          run();
+        });
+        setTimeout(run, 2400);          // in case the entrance never fires
       }
+
+      function run() {
+        if (running) return;
+        running = true;
+        var i = 0;
+        (function step() {
+          if (i > 0) chips[i - 1].classList.remove('is-lit');
+          /* The last chip's ring fades at the same moment every chip rises to
+             full ink, so the walk dissolves into the rested state instead of
+             switching off. */
+          if (i === chips.length) { rest(); return; }
+          chips[i].classList.add('is-lit');
+          i += 1;
+          setTimeout(step, i === chips.length ? HOLD : STEP);
+        })();
+      }
+
       document.addEventListener('visibilitychange', function () {
-        document.hidden ? stop() : start();
+        if (!document.hidden) walk();
       });
+
       if ('IntersectionObserver' in window) {
-        new IntersectionObserver(function (entries) {
-          entries[0].isIntersecting && !document.hidden ? start() : stop();
-        }, { threshold: 0.2 }).observe(chips[0].closest('.interests'));
+        observer = new IntersectionObserver(function (entries) {
+          inView = entries[0].isIntersecting;
+          if (inView) walk();
+        }, { threshold: 0.2 });
+        observer.observe(section);
       } else {
-        start();
+        inView = true;
+        walk();
       }
     })();
 

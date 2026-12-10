@@ -193,26 +193,42 @@ interests: {
   heading: "My Free Time",
   items: [
     { label: "Tennis", icon: "tennis" },
-    { label: "Hiking", icon: "hiking" },
+    { label: "Walking", icon: "hiking" },
   ],
 }
 ```
 
-A wrapped cluster of chips with **one lit at a time**, stepping along the row
-and starting over. Nine tags handed over at once are a wall; walked through
-one by one they actually get read.
+A wrapped cluster of chips. A spotlight walks along them **once**, the first
+time the section comes into view, and then stops for good: every chip ends at
+full ink (`.interests.is-rested`) and nothing moves again.
+
+It used to loop, and that was worse than no animation at all. Two reasons,
+both measurable:
+
+- A full pass was nine chips x 1.9s = **17 seconds**, far longer than anyone
+  spends on a link page — and scrolling away reset it to the first chip, so
+  the last few effectively never lit.
+- The highlight worked by leaving everything else dimmed, so eight of the
+  nine sat de-emphasised the whole time a visitor was reading them. People
+  read a cluster like this in one sweep, not one item at a time.
+
+Playing once keeps the sequential reveal and ends in the state the content
+actually wants. The walk takes about 3.9s (`STEP` 380ms, `HOLD` 520ms) and
+starts only after the section's entrance animation has landed — otherwise
+half of it would play behind `opacity: 0`.
 
 Only light moves. The lit chip changes colour, lifts 2px and takes an accent
-ring — its box never changes size, so the cycle cannot reflow the page while
-someone is reaching for a link below it.
+ring — its box never changes size, so nothing can reflow the page while
+someone is reaching for a link below it. The last chip's ring fades at the
+same moment every chip rises to full ink, so the walk dissolves into the
+rested state rather than switching off.
 
 The heading renders uppercase, so write it in ordinary case and let the CSS
 do that.
 
-The timer stops whenever nobody can see it: a hidden tab, or the section
-scrolled out of view (`IntersectionObserver`). With `prefers-reduced-motion`
-it never starts, and every chip simply sits in its resting colour — the
-resting state is the legible one, so nothing is lost.
+With `prefers-reduced-motion` the walk never runs and the section goes
+straight to its rested state, which is the legible one anyway — so nothing
+is lost by turning motion off.
 
 Icons available for these: `tennis`, `hiking`, `cooking`, `gaming`, `watch`,
 `cycling`, `book`, `swimming`, `music`, plus everything in the main list.
