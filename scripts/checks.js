@@ -25,7 +25,7 @@ const MIN_CONTRAST = 4.5;          // WCAG AA for normal-size text
    and a contrast floor is about text people have to read. */
 const notHidden = (s) => s + ':not([aria-hidden="true"])';
 const ON_CARD = ['.link__desc', '.handle', '.post__date', '.posts__head',
-                 '.foot span', '.interest__label']
+                 '.foot span', '.interest__label', '.source a', '.source__note']
   .map(notHidden).join(',');
 /* The chooser is its own glass surface, so making it clearer is a separate
    risk from making the rows clearer. These go unmeasured unless the dialog
@@ -90,6 +90,13 @@ const contrast = (a, b) => {
             x: Math.round(r.left + r.width / 2),
             y: Math.round(r.top + r.height / 2),
           };
+          /* Kill the transition first. Anything that fades its colour on hover
+             — the links in the footer and the source line both do — is still
+             half-painted 0ms after the ink is hidden, and the sample then
+             reads a half-faded glyph as if it were the background. That is
+             how .source a measured 1.24:1 against a background that is in
+             fact dark: the pixel was 63% of the way through a .25s fade. */
+          el.style.transition = 'none';
           el.style.color = 'transparent';
           return [spot];
         }), sel);
@@ -307,6 +314,97 @@ const contrast = (a, b) => {
       ? ok('reduced motion: chips rest at full ink, no walk')
       : bad(`reduced motion: rested=${settled}, any chip lit=${litEver}`);
     await rm.close();
+  }
+
+  /* Attention dimming. :has() is doing the work, so a browser without it
+     silently gets no dimming at all — which is fine, but then this check is
+     the only thing that would notice the rule had stopped matching. */
+  {
+    const opacities = () => page.$$eval('.link', (els) => els.map((e) => +getComputedStyle(e).opacity));
+    const rest = await opacities();
+    const centre = await page.$$eval('.link', (els) => {
+      const r = els[1].getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    });
+    await page.mouse.move(centre.x, centre.y);
+    await page.waitForTimeout(600);
+    const hovered = await opacities();
+    await page.mouse.move(4, 4);
+    await page.waitForTimeout(600);
+    const back = await opacities();
+
+    const dimmed = hovered.filter((v, i) => i !== 1 && v < 0.9).length;
+    rest.every((v) => v === 1) && hovered[1] === 1 && dimmed === rest.length - 1
+      ? ok(`hovering a row dims the other ${dimmed} (:has)`)
+      : bad(`:has dimming wrong — rest ${rest.join(',')} hover ${hovered.join(',')}`);
+    back.every((v) => v === 1)
+      ? ok('rows come back to full opacity')
+      : bad(`rows stayed dim: ${back.join(',')}`);
+  }
+
+  /* The theme change runs as a View Transition. Checking that
+     startViewTransition was called proves very little — the wipe is CSS, and
+     a typo in the pseudo-element selector would leave the browser's default
+     cross-fade running with nobody the wiser. So ask the document what is
+     actually animating, and on what. */
+  {
+    await page.addStyleTag({ content: '::view-transition-new(root){animation-duration:3s !important}' });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const themeBefore = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    await page.click('#theme');
+    await page.waitForTimeout(400);
+    const wipe = await page.evaluate(() => document.getAnimations()
+      .filter((a) => (a.effect && a.effect.pseudoElement) === '::view-transition-new(root)')
+      .map((a) => a.animationName + ':' + a.playState));
+    wipe.some((a) => a.startsWith('theme-wipe:running'))
+      ? ok('theme change runs the view-transition wipe')
+      : bad(`theme wipe not running (${wipe.join(', ') || 'no animation on ::view-transition-new(root)'})`);
+
+    await page.waitForTimeout(3200);
+    const after = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute('data-theme'),
+      leftover: document.documentElement.style.getPropertyValue('--wipe-r'),
+    }));
+    after.theme !== themeBefore
+      ? ok(`theme actually changed (${themeBefore || 'auto'} to ${after.theme || 'auto'})`)
+      : bad('theme did not change');
+    after.leftover === ''
+      ? ok('wipe geometry cleaned off :root afterwards')
+      : bad(`--wipe-r left behind: ${after.leftover}`);
+  }
+
+  /* Reduced motion must skip the transition, not run a faster one. */
+  {
+    const rm = await browser.newPage({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });
+    await rm.goto(PAGE);
+    await rm.waitForSelector('#theme');
+    await rm.waitForTimeout(600);
+    const was = await rm.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    await rm.click('#theme');
+    await rm.waitForTimeout(150);
+    const vt = await rm.evaluate(() => document.getAnimations()
+      .filter((a) => String(a.effect && a.effect.pseudoElement).indexOf('view-transition') >= 0).length);
+    const now = await rm.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    vt === 0 && now !== was
+      ? ok('reduced motion: theme changes with no transition')
+      : bad(`reduced motion: ${vt} transition animation(s), theme ${was} to ${now}`);
+    await rm.close();
+  }
+
+  /* The source line is a claim about the page, so the link behind it has to
+     actually go somewhere. */
+  {
+    const src = await page.evaluate(() => {
+      const a = document.querySelector('.source a');
+      return a ? { href: a.href, text: a.textContent.trim() } : null;
+    });
+    if (!src) {
+      ok('no source line configured');
+    } else {
+      /^https:\/\/[^/]+\.[^/]+/.test(src.href) && !PLACEHOLDERS.some((re) => re.test(src.href))
+        ? ok(`source link points at ${src.href}`)
+        : bad(`source link is not a real destination: ${src.href}`);
+    }
   }
 
   /* The vCard may only carry destinations the page is actually offering.

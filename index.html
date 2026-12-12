@@ -716,7 +716,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   border: 1px solid var(--border);
   overflow: hidden;
   isolation: isolate;
-  transition: transform .45s var(--spring), background-color .3s, border-color .3s, box-shadow .4s var(--ease);
+  transition: transform .45s var(--spring), background-color .3s, border-color .3s,
+              box-shadow .4s var(--ease), opacity .3s var(--ease);
 }
 /* Cursor-following spotlight. */
 .link::before {
@@ -750,6 +751,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .link:hover::after { opacity: .5; animation: sweep .85s var(--ease); }
 @keyframes sweep { to { left: 115%; } }
 .link:active { transform: translateY(-1px) scale(.975); transition-duration: .1s; }
+
+/* While one row is being considered, the others recede. :has() is what makes
+   this a stylesheet concern: the list reacts to the state of its own child,
+   where before it took a pointerenter/pointerleave pair on every row and a
+   class toggled from JS.
+
+   Hover and keyboard only. On a touch screen there is no "considering" — a
+   finger landing on one row would dim the other five for no reason — and the
+   dim is opacity alone, because a filter on a row would become a backdrop
+   root and put out its own glass. */
+@media (hover: hover) and (pointer: fine) {
+  .links:has(.link:hover)         .link:not(:hover),
+  .links:has(.link:focus-visible) .link:not(:focus-visible) { opacity: .5; }
+}
 
 .link__icon {
   flex: none;
@@ -866,6 +881,36 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 .foot a:hover { color: var(--text); border-color: currentColor; }
 .heart { color: #f43f5e; display: inline-block; animation: beat 1.8s ease-in-out infinite; }
+
+/* What the page is, for anyone who wants to check rather than take it on
+   trust. Deliberately the quietest thing on the page: a claim is only worth
+   making here because the repository is one tap away to disprove it. */
+.source {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  justify-content: center;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* --text-soft is the usual colour for a quiet link, and it fails here:
+     this line sits at the very bottom of the card, over the brightest part
+     of the wallpaper, where light mode measured 3.49:1. --text-faint is the
+     darker of the two in light and the dimmer in dark, which is the right
+     direction in both. */
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border-strong);
+  transition: color .25s, border-color .25s;
+}
+.source a:hover { color: var(--text); border-color: currentColor; }
+.source svg { width: 13px; height: 13px; flex: none; }
+.source__note { opacity: .92; }
 @keyframes beat { 10%, 30% { transform: scale(1.22); } 20%, 40%, 100% { transform: scale(1); } }
 
 /* ==================================================================
@@ -1335,6 +1380,26 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* ==================================================================
    8. Motion & print
    ================================================================== */
+/* The theme change is a whole-document View Transition: the new theme is
+   wiped in as a circle growing from the control that was pressed, so the
+   change reads as something the visitor caused rather than a repaint.
+
+   The browser snapshots the old and new documents for us; all that is left
+   is to say how they are drawn. The default is a cross-fade of both, which
+   here would show two themes at half strength at once — muddy. So the old
+   snapshot simply holds still underneath and the new one is clipped in on
+   top. Nothing else on the page has to know this is happening. */
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 0; }
+::view-transition-new(root) {
+  z-index: 1;
+  animation: theme-wipe .5s var(--ease) forwards;
+}
+@keyframes theme-wipe {
+  from { clip-path: circle(0 at var(--wipe-x, 50%) var(--wipe-y, 0)); }
+  to   { clip-path: circle(var(--wipe-r, 150vmax) at var(--wipe-x, 50%) var(--wipe-y, 0)); }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .001ms !important;
@@ -1565,9 +1630,35 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
     applyMode(mode);
 
     themeBtn.addEventListener('click', function () {
-      mode = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
-      applyMode(mode);
-      try { localStorage.setItem('linktree-theme', mode); } catch (e) {}
+      var next = MODES[(MODES.indexOf(mode) + 1) % MODES.length];
+      function commit() {
+        mode = next;
+        applyMode(mode);
+        try { localStorage.setItem('linktree-theme', mode); } catch (e) {}
+      }
+
+      /* Without View Transitions, or with motion turned down, the theme just
+         changes — which is exactly what it did before, so there is nothing to
+         fall back to. */
+      if (typeof document.startViewTransition !== 'function' ||
+          matchMedia('(prefers-reduced-motion: reduce)').matches) { commit(); return; }
+
+      /* The circle has to reach the far corner from the button, or the wipe
+         stops short and leaves a crescent of the old theme behind. */
+      var r = themeBtn.getBoundingClientRect();
+      var x = r.left + r.width / 2;
+      var y = r.top + r.height / 2;
+      var reach = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      root.style.setProperty('--wipe-x', x + 'px');
+      root.style.setProperty('--wipe-y', y + 'px');
+      root.style.setProperty('--wipe-r', Math.ceil(reach) + 'px');
+
+      var vt = document.startViewTransition(commit);
+      vt.finished.catch(function () {}).then(function () {
+        root.style.removeProperty('--wipe-x');
+        root.style.removeProperty('--wipe-y');
+        root.style.removeProperty('--wipe-r');
+      });
     });
 
     /* ---------------- Accent ---------------- */
@@ -1741,6 +1832,18 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           '" target="_blank" rel="noopener noreferrer">' + esc(footer.linkLabel) + '</a>'
         : '') +
     '</footer>';
+
+    var source = CFG.source || {};
+    if (source.url && source.label) {
+      html += '<p class="source reveal" ' + delay() + '>' +
+        '<a href="' + esc(safeUrl(source.url)) + '" target="_blank" rel="noopener noreferrer">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="m9 18-6-6 6-6"/><path d="m15 6 6 6-6 6"/></svg>' +
+        esc(source.label) + '</a>' +
+        (source.note ? '<span class="source__note">' + esc(source.note) + '</span>' : '') +
+        '</p>';
+    }
 
     var card = document.getElementById('card');
     card.innerHTML = html;

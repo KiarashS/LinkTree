@@ -19,7 +19,10 @@ dependencies, no tracking — just three files you can drop on any static host.
 - **Cursor-following spotlight** and a sheen sweep on each link
 - **Featured links** with an animated gradient border
 - **Theme follows the system** by default; the control cycles System → Light →
-  Dark, so a visitor can always hand control back
+  Dark, so a visitor can always hand control back — and the change is a
+  **View Transition**, wiped in as a circle growing from the button pressed
+- **Attention dimming** — `:has()` lets the list of links react to its own
+  child's hover, so the rows you are not considering recede
 - **Email chooser popup** — one row opens a glass modal listing every address
   (personal, work, press…), each with copy and compose buttons
 - **Latest posts** read live from your blog's Atom/RSS feed, newest first
@@ -32,6 +35,8 @@ dependencies, no tracking — just three files you can drop on any static host.
 - **Share button** using the Web Share API, falling back to copying the URL
 - **Fully responsive**, keyboard accessible, and respects
   `prefers-reduced-motion` and print styles
+- **A source line** under the footer: three checkable claims and a link to
+  the repository that settles them
 
 ## Files
 
@@ -411,6 +416,66 @@ also where this page is mostly read, on a phone, outdoors.
 
 A flatter wallpaper means flatter buttons but a calmer page. Raising these
 makes the glass more dramatic and the text harder to read, in that order.
+
+### The theme wipe, and dimming
+
+Two things on this page are done by the platform rather than by script, and
+both are worth knowing about if you change them.
+
+**The theme change is a View Transition.** The browser snapshots the old and
+new documents; all the CSS has to say is how they are drawn:
+
+```css
+::view-transition-old(root),
+::view-transition-new(root) { animation: none; }
+::view-transition-new(root) { z-index: 1; animation: theme-wipe .5s var(--ease) forwards; }
+```
+
+The default is a cross-fade of *both* snapshots, which here shows two themes
+at half strength at once and looks muddy — hence `animation: none` on the
+pair, with the old one simply holding still underneath. The circle's centre
+and radius come from the button that was pressed, set as `--wipe-x`,
+`--wipe-y` and `--wipe-r` on `:root` for the duration. The radius has to
+reach the furthest corner (`Math.hypot` of the larger distances on each
+axis) or the wipe stops short and leaves a crescent of the old theme.
+
+Without `startViewTransition`, or with reduced motion, the theme simply
+changes — which is what it did before, so there is nothing to fall back to.
+
+**The dimming is `:has()`.** While one row is hovered or focused, the others
+drop to half opacity:
+
+```css
+@media (hover: hover) and (pointer: fine) {
+  .links:has(.link:hover) .link:not(:hover) { opacity: .5; }
+}
+```
+
+The list reacts to the state of its own child — before `:has()` that needed
+a `pointerenter`/`pointerleave` pair on every row and a class toggled from
+JS. Hover and keyboard only: on a touch screen there is no "considering",
+and a finger landing on one row should not dim the other six. It is opacity
+alone on purpose — a `filter` on a row would make it a backdrop root and put
+out its own glass.
+
+### The source line
+
+```js
+source: {
+  label: "View source",
+  url: "https://github.com/KiarashS/LinkTree",
+  note: "No frameworks · no build step · works without JavaScript",
+}
+```
+
+A quiet line under the footer. The claims are the point and they are only
+worth making because the link settles them in one tap — so if you fork this
+and add a dependency, change the note. Set `url` to `""` to drop the line.
+
+It is the lowest-contrast text on the page, and it sits at the very bottom
+of the card over the brightest part of the wallpaper, so it uses
+`--text-faint` rather than the usual `--text-soft` for a quiet link:
+`--text-soft` measured **3.49:1** there in light mode.
 
 ### Changing the colours
 

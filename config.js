@@ -267,6 +267,16 @@ window.LINKTREE_CONFIG = {
   },
 
   /* ---------------------------------------------------------------- */
+  /* A quiet line under the footer. The page is its own portfolio piece, so
+     the claims next to the link are the point — they are checkable in one
+     tap, which is the only reason they are worth making. Set `url` to "" to
+     drop the whole line. */
+  source: {
+    label: "View source",
+    url: "https://github.com/KiarashS/LinkTree",
+    note: "No frameworks · no build step · works without JavaScript",
+  },
+
   footer: {
     text: "Made with Love",
     // Shown next to the year. Set to "" to hide the link.
