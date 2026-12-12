@@ -452,6 +452,106 @@ const contrast = (a, b) => {
     await closes('a click outside', () => page.mouse.click(5, 5));
   }
 
+  /* It reacts to being pointed at and to being clicked, and the dark theme
+     gives it a lantern glow. All of this is CSS keyed on :hover and on a
+     class, which is the kind of thing that keeps working right up until a
+     selector is rewritten and nothing anywhere says so. */
+  {
+    const dark = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'dark' });
+    await dark.goto(PAGE);
+    await dark.waitForSelector('.butterfly');
+    for (let t = 0; t < 70; t++) {
+      if (await dark.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await dark.waitForTimeout(100);
+    }
+    const read = () => dark.evaluate(() => {
+      const bug = document.querySelector('.butterfly');
+      const svg = bug.querySelector('svg');
+      return { wing: getComputedStyle(document.querySelector('.butterfly__wing')).animationName,
+               wingMs: parseFloat(getComputedStyle(document.querySelector('.butterfly__wing')).animationDuration),
+               glow: getComputedStyle(svg).animationName,
+               lit: /rgba?\(2[45]\d, 1[0-9]\d/.test(getComputedStyle(svg).filter),
+               stirred: bug.classList.contains('is-stirred') };
+    });
+
+    const atRest = await read();
+    atRest.lit && atRest.glow !== 'none'
+      ? ok('dark theme: the butterfly glows, pulsing with its wings')
+      : bad(`dark theme glow: gold filter=${atRest.lit}, animation="${atRest.glow}"`);
+
+    /* The page carries two parallel sets of dark rules — one under
+       prefers-color-scheme, one under [data-theme="dark"] for a visitor who
+       picked Dark from the toggle — and everything else in this suite reaches
+       only the first. Delete the second and nothing anywhere notices. So:
+       a light page, told explicitly to be dark, which only the second set
+       can satisfy. */
+    const picked = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'light' });
+    await picked.goto(PAGE);
+    await picked.waitForSelector('.butterfly');
+    await picked.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    for (let t = 0; t < 70; t++) {
+      if (await picked.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await picked.waitForTimeout(100);
+    }
+    const chosen = await picked.evaluate(() => {
+      const svg = document.querySelector('.butterfly svg');
+      return { lit: /rgba?\(2[45]\d, 1[0-9]\d/.test(getComputedStyle(svg).filter),
+               glow: getComputedStyle(svg).animationName };
+    });
+    await picked.close();
+    chosen.lit && chosen.glow !== 'none'
+      ? ok('the glow is there for a visitor who picks Dark, not only for a dark system')
+      : bad(`[data-theme="dark"] glow: gold filter=${chosen.lit}, animation="${chosen.glow}"`);
+
+    await dark.hover('.butterfly');
+    await dark.waitForTimeout(150);
+    const hovered = await read();
+    hovered.wing !== atRest.wing && hovered.wingMs < atRest.wingMs
+      ? ok(`pointing at it stirs its wings (${atRest.wingMs}s → ${hovered.wingMs}s)`)
+      : bad(`hover did not stir the wings: "${atRest.wing}" → "${hovered.wing}"`);
+    hovered.glow !== atRest.glow
+      ? ok('the glow follows the stirred wings')
+      : bad('the glow ignored the stir');
+
+    await dark.click('.butterfly');
+    await dark.waitForTimeout(150);
+    const clicked = await read();
+    clicked.stirred && clicked.wingMs < hovered.wingMs
+      ? ok(`clicking startles it into a burst (${hovered.wingMs}s → ${clicked.wingMs}s)`)
+      : bad(`click did not startle it: is-stirred=${clicked.stirred}, ${clicked.wingMs}s`);
+
+    /* And it settles on its own. Move the pointer off first, or the hover
+       stir is what we would be looking at. */
+    await dark.mouse.move(5, 5);
+    await dark.waitForTimeout(1100);
+    const settled = await read();
+    !settled.stirred && settled.wing === atRest.wing
+      ? ok('the burst settles back to the resting beat on its own')
+      : bad(`it did not settle: is-stirred=${settled.stirred}, wings="${settled.wing}"`);
+    await dark.close();
+  }
+
+  /* Reduced motion covers the stir too. Those rules are more specific than
+     the ones the guard already named, so they win unless it names them. */
+  {
+    const rm = await browser.newPage({ viewport: { width: 900, height: 1400 },
+                                       colorScheme: 'dark', reducedMotion: 'reduce' });
+    await rm.goto(PAGE);
+    await rm.waitForSelector('.butterfly');
+    await rm.waitForTimeout(800);
+    await rm.hover('.butterfly');
+    await rm.click('.butterfly');
+    await rm.waitForTimeout(200);
+    const still = await rm.evaluate(() => ({
+      wing: getComputedStyle(document.querySelector('.butterfly__wing')).animationName,
+      glow: getComputedStyle(document.querySelector('.butterfly svg')).animationName,
+    }));
+    still.wing === 'none' && still.glow === 'none'
+      ? ok('reduced motion: hovering and clicking leave its wings still')
+      : bad(`reduced motion: wings="${still.wing}", glow="${still.glow}"`);
+    await rm.close();
+  }
+
   /* Reduced motion: it is already there, and never flies. */
   {
     const rm = await browser.newPage({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });

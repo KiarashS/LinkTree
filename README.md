@@ -179,12 +179,39 @@ each step taken from the heading between its neighbours, easing to a fixed
 tilt over the last fifth. It's one Web Animations keyframe list, so the
 browser runs it off the main thread; nothing drives it per frame.
 
-With `prefers-reduced-motion` it skips the flight and is simply already
-there. A `ResizeObserver` re-perches it when the card reflows.
+**At rest it breathes, and in the dark it glows.** The wings give two quick
+beats and then hold open for a long pause — a butterfly settled on a flower,
+not one about to leave. On the dark theme the drawing also carries a gold
+lantern glow, brightening on the same clock as the beats, because black edges
+on a near-black page otherwise let its outline sink into the background. The
+light theme keeps the plain shadow: on a pale page a glow reads as a yellow
+haze, and the black border already stands out.
 
-The drawing, the flight and the note are ported from
+**It reacts to you.** Pointing at a resting butterfly starts a steady,
+unhurried beat; clicking it sets off a short burst, as though it were about
+to leave, which settles back on its own after 900ms. Two speeds rather than
+one, because a single reaction cannot say both *noticed* and *startled* —
+and neither is the flight beat, which at 0.14s reads as frantic on something
+sitting still. The glow follows the wings at both speeds.
+
+Hover is gated behind `(hover: hover) and (pointer: fine)`. On a touch screen
+the hover state sticks after a tap, which would leave a phone with a
+butterfly beating its wings at nobody.
+
+With `prefers-reduced-motion` it skips the flight, is simply already there,
+and does not react to hover or clicks. Those two rules are named explicitly
+in the reduced-motion guard — they are more specific than the resting rules
+it already covered, so without them a reader who asked for less motion would
+still get a flutter the moment the pointer crossed it.
+
+A `ResizeObserver` re-perches it when the card reflows.
+
+The drawing, the flight, the resting beat, the dark-theme glow and the note
+are ported from
 [KiarashS/personal-academic-blog](https://github.com/KiarashS/personal-academic-blog),
-where the same butterfly sits on the site's title.
+where the same butterfly sits on the site's title. The hover and click
+reactions are not — that project's wings only move in flight and on the
+resting cycle.
 
 ### The typed tagline
 

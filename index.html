@@ -680,6 +680,52 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
                drop-shadow(0 0 12px rgba(245, 158, 11, 0.60)); }
 }
 
+/* Stirred. A resting butterfly that notices you: pointing at it starts a
+   steady, unhurried beat, and clicking it sets off a short burst as though
+   it were about to leave, which settles back on its own. Two speeds rather
+   than one, because a single reaction cannot say both "noticed" and
+   "startled" — and neither is the flight beat, which at 0.14s reads as
+   frantic on something sitting still.
+
+   Hover is gated to a real pointer. On a touch screen the hover state
+   sticks after a tap, so a phone would be left with a butterfly beating its
+   wings at nobody until something else is touched. */
+@media (hover: hover) and (pointer: fine) {
+  .butterfly[data-state="resting"]:hover .butterfly__wing {
+    animation: bf-stir 0.5s ease-in-out infinite alternate;
+  }
+}
+.butterfly[data-state="resting"].is-stirred .butterfly__wing {
+  animation: bf-flap 0.16s ease-in-out infinite alternate;
+}
+@keyframes bf-stir { to { transform: scaleX(0.45); } }
+
+/* The glow keeps the wings' clock, as it does at rest — the light comes
+   from the wings, so it has to brighten as they close. */
+:root[data-theme="dark"] .butterfly[data-state="resting"].is-stirred svg {
+  animation: bf-lantern 0.32s ease-in-out infinite alternate;
+}
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="dark"] .butterfly[data-state="resting"]:hover svg {
+    animation: bf-lantern 1s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"].is-stirred svg {
+    animation: bf-lantern 0.32s ease-in-out infinite alternate;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root:not([data-theme="light"]) .butterfly[data-state="resting"]:hover svg {
+      animation: bf-lantern 1s ease-in-out infinite alternate;
+    }
+  }
+}
+@keyframes bf-lantern {
+  from { filter: var(--butterfly-glow); }
+  to   { filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.95))
+                 drop-shadow(0 0 14px rgba(245, 158, 11, 0.65)); }
+}
+
 .butterfly__vein { fill: none; stroke: #111; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .butterfly__band { fill: none; stroke: #111; stroke-width: 9; }
 .butterfly__rim  { fill: none; stroke: #111; stroke-width: 2.6; }
@@ -750,9 +796,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The stir and the burst have higher specificity than the rules above,
+     so naming them here is not belt-and-braces: without these two lines a
+     reader who asked for less motion would still get a fluttering
+     butterfly the moment the pointer crossed it. */
   .butterfly[data-state="resting"] .butterfly__wing,
+  .butterfly[data-state="resting"]:hover .butterfly__wing,
+  .butterfly[data-state="resting"].is-stirred .butterfly__wing,
   :root[data-theme="dark"] .butterfly[data-state="resting"] svg,
-  :root:not([data-theme="light"]) .butterfly[data-state="resting"] svg { animation: none; }
+  :root[data-theme="dark"] .butterfly[data-state="resting"]:hover svg,
+  :root[data-theme="dark"] .butterfly[data-state="resting"].is-stirred svg,
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"] svg,
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"]:hover svg,
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"].is-stirred svg { animation: none; }
   .butterfly-note { transform: none; }
 }
 
@@ -2531,6 +2587,23 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         bug.setAttribute('aria-expanded', String(open));
       }
 
+      /* A short burst of wingbeats, as though it were about to leave, then
+         back to the resting cycle. The class is what the stylesheet watches;
+         all this does is take it off again. Clicking during a burst restarts
+         it rather than stacking a second timer, so a run of clicks reads as
+         one long flutter instead of nine overlapping ones. */
+      var startle = 0;
+      function stir() {
+        if (still) return;
+        clearTimeout(startle);
+        /* Off and back on in the same frame restarts the animation; without
+           this a second click inside the burst does nothing visible. */
+        bug.classList.remove('is-stirred');
+        void bug.offsetWidth;
+        bug.classList.add('is-stirred');
+        startle = setTimeout(function () { bug.classList.remove('is-stirred'); }, 900);
+      }
+
       function rest() {
         var at = target();
         if (!at) return;
@@ -2579,7 +2652,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
            phone there is no pointing, and a reader who clicked may want it
            kept open. A tap anywhere else, or Escape, closes it. */
         bug.addEventListener('click', function () {
-          if (resting) setOpen(!popover.hasAttribute('data-open'));
+          if (!resting) return;
+          setOpen(!popover.hasAttribute('data-open'));
+          stir();
         });
         document.addEventListener('pointerdown', function (event) {
           if (!bug.contains(event.target)) setOpen(false);
@@ -2588,6 +2663,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           if (event.key === 'Escape') setOpen(false);
         });
       }
+
+      /* With no note there is no click handler above, but the butterfly is
+         still worth reacting to — it just has nothing to say. */
+      if (!popover) bug.addEventListener('click', function () { if (resting) stir(); });
 
       /* A resting butterfly follows its letter when the page reflows. */
       if ('ResizeObserver' in window) {
