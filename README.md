@@ -511,6 +511,21 @@ a dimmer return along the bottom, a hairline ring, and a tight dark line just
 inside the lip that reads as the thickness. The body stays nearly empty on
 purpose; on this material the edge *is* the material.
 
+**The glass is clear, not frosted.** `--glass-edge` is `saturate()` and
+`brightness()` with no `blur()`. The wallpaper is built from long hairline
+curves, and a blurred pane smears them where they cross a row — the curve
+arrives at a row and leaves it somewhere else. Clear, the line runs straight
+through and the rows read as glass rather than as frosted plastic. It costs
+nothing in legibility here (5.20 dark / 4.81 light with the blur, the same
+without) because the wallpaper is smooth gradients and there is nothing for
+a blur to hide. Behind a busy photograph that would not hold — put the blur
+back in `--glass-edge` and re-run the checks.
+
+It also means nothing on the page depends on `backdrop-filter` surviving a
+View Transition snapshot, which is engine-specific. `scripts/checks.js`
+compares the rows mid-wipe against the rows after it, so if that ever starts
+to differ the checks say so.
+
 > **The trap, if you ever touch the entrance animation.** A row's
 > `backdrop-filter` only works if nothing above it is transformed — Chromium
 > confines a backdrop-filter to the subtree of the nearest transformed
@@ -523,7 +538,10 @@ purpose; on this material the edge *is* the material.
 > This was misdiagnosed for a long time as "an ancestor with `backdrop-filter`
 > is a backdrop root". That is a real rule, but it was not the cause here —
 > removing the card's blur alone changed nothing. `scripts/checks.js` now
-> toggles the blur and counts pixels, so the no-op cannot come back quietly.
+> toggles the filter and counts pixels, so the no-op cannot come back quietly.
+> Its test pattern has to be **coloured**: the rows' filter is `saturate()`
+> and `brightness()`, and `saturate()` cannot act on greyscale at all, so a
+> black-and-white pattern cut the signal from 97% to 45%.
 
 Every glass surface is thin enough to let the wallpaper through, which is
 what makes them read as panes rather than paint: `--glass-fill` for the rows

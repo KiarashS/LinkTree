@@ -229,7 +229,11 @@ const contrast = (a, b) => {
        deliberately smooth. This isolates the mechanism from the content: with
        something high-frequency back there, a live blur must change the row. */
     await page.addStyleTag({ content:
-      '.backdrop{background-image:repeating-linear-gradient(45deg,#000 0 6px,#fff 6px 12px) !important}' +
+      /* Saturated colours, not black and white. The rows' filter is
+         saturate() and brightness() now that the blur is gone, and saturate()
+         cannot act on greyscale at all — a monochrome pattern left only
+         brightness() doing the work and cut the signal from 97% to 45%. */
+      '.backdrop{background-image:repeating-linear-gradient(45deg,#0b8f6a 0 6px,#a01f6e 6px 12px) !important}' +
       // The bokeh and the vignette paint over .backdrop, so they would hide
       // the pattern and make a working blur look dead.
       '.backdrop::after,.backdrop::before{display:none !important}' });
@@ -246,8 +250,8 @@ const contrast = (a, b) => {
     }
     const pct = (100 * moved / (on.data.length / 4)).toFixed(1);
     moved > on.data.length / 4 * 0.20
-      ? ok(`row backdrop blur is live (moves ${pct}% of a test pattern)`)
-      : bad(`row backdrop blur is a no-op (${pct}%) — something above it is transformed`);
+      ? ok(`row backdrop-filter is live (moves ${pct}% of a test pattern)`)
+      : bad(`row backdrop-filter is a no-op (${pct}%) — something above it is transformed`);
     await page.reload();                      // undo the override for later checks
     await page.waitForTimeout(2600);
   }
@@ -371,6 +375,49 @@ const contrast = (a, b) => {
     after.leftover === ''
       ? ok('wipe geometry cleaned off :root afterwards')
       : bad(`--wipe-r left behind: ${after.leftover}`);
+  }
+
+  /* The rows must look the same inside the wipe as outside it. A view
+     transition paints the document into a snapshot, and a snapshot is its
+     own backdrop root — so any backdrop-filter on a row is skipped for the
+     duration and snaps back when the transition ends. That flash is what
+     made the glass carry no blur; this is the check that keeps it that way,
+     by comparing the same rows mid-wipe and after rather than by reading the
+     CSS. Playwright's own screenshot does not see the view-transition layer,
+     hence CDP. */
+  if (PNG) {
+    const cdp = await page.context().newCDPSession(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.addStyleTag({ content: '::view-transition-new(root){animation-duration:6s !important}' });
+    const crop = await page.evaluate(() => {
+      /* Start at the second row. The featured one spins a gradient border
+         forever, so it differs between any two captures however the glass is
+         behaving — it cost 1.01% of "differing" pixels that had nothing to do
+         with the transition. */
+      const a = document.querySelectorAll('.link')[1].getBoundingClientRect();
+      const z = document.querySelectorAll('.link')[3].getBoundingClientRect();
+      return { x: Math.round(a.x), y: Math.round(a.y),
+               width: Math.round(a.width), height: Math.round(z.bottom - a.top) };
+    });
+    const shot = async () => PNG.sync.read(Buffer.from(
+      (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...crop, scale: 1 } })).data, 'base64'));
+
+    await page.click('#theme');
+    await page.waitForTimeout(4800);          // circle has long since passed the rows
+    const inside = await shot();
+    await page.waitForTimeout(2000);          // transition over, real DOM painting
+    const outside = await shot();
+
+    let differ = 0;
+    for (let i = 0; i < inside.data.length; i += 4) {
+      if (Math.abs(inside.data[i]     - outside.data[i])     > 4 ||
+          Math.abs(inside.data[i + 1] - outside.data[i + 1]) > 4 ||
+          Math.abs(inside.data[i + 2] - outside.data[i + 2]) > 4) differ++;
+    }
+    const pct = (100 * differ / (inside.data.length / 4)).toFixed(2);
+    differ < inside.data.length / 4 * 0.01
+      ? ok(`rows render the same inside the wipe and after (${pct}% differ)`)
+      : bad(`rows change when the wipe ends (${pct}% of pixels) — a backdrop-filter is being dropped mid-transition`);
   }
 
   /* Reduced motion must skip the transition, not run a faster one. */

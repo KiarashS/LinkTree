@@ -67,10 +67,20 @@
   --wall-scrim:    0;
 
   /* Tahoe glass. The fill is deliberately thin — on this material the edge
-     does the work, not the body — and the blur is what keeps text legible
-     over a colourful wallpaper. */
+     does the work, not the body.
+
+     No blur() here on purpose. A blurred pane smears the wallpaper's hairline
+     curves where they cross a row, so the one continuous line in the artwork
+     arrives at a row and leaves it somewhere else; without it the curve runs
+     straight through and the rows read as clear glass rather than frosted.
+     It also means the glass no longer depends on backdrop-filter surviving a
+     View Transition snapshot, which is engine-specific. Legibility is
+     unaffected: measured 5.20 dark / 4.81 light either way, because this
+     wallpaper is smooth gradients and there is nothing for a blur to hide.
+     Put a busy photograph behind it and that stops being true — add the blur
+     back and re-run `node scripts/checks.js`. */
   --glass-fill:    rgba(255, 255, 255, 0.22);
-  --glass-edge:    blur(18px) saturate(185%) brightness(1.04);
+  --glass-edge:    saturate(185%) brightness(1.04);
   --lip-top:       rgba(255, 255, 255, 0.95);
   --lip-bottom:    rgba(255, 255, 255, 0.60);
   --lip-ring:      rgba(15, 18, 45, 0.10);
@@ -146,7 +156,7 @@
     --vignette:      0.62;
     --wall-scrim:    0;
     --glass-fill:    rgba(10, 11, 22, 0.12);
-    --glass-edge:    blur(20px) saturate(170%) brightness(1.08);
+    --glass-edge:    saturate(170%) brightness(1.08);
     --lip-top:       rgba(255, 255, 255, 0.55);
     --lip-bottom:    rgba(255, 255, 255, 0.18);
     --lip-ring:      rgba(255, 255, 255, 0.16);
@@ -195,7 +205,7 @@
   --vignette:      0.62;
   --wall-scrim:    0;
   --glass-fill:    rgba(10, 11, 22, 0.12);
-  --glass-edge:    blur(20px) saturate(170%) brightness(1.08);
+  --glass-edge:    saturate(170%) brightness(1.08);
   --lip-top:       rgba(255, 255, 255, 0.55);
   --lip-bottom:    rgba(255, 255, 255, 0.18);
   --lip-ring:      rgba(255, 255, 255, 0.16);
