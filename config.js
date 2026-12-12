@@ -23,10 +23,12 @@ window.LINKTREE_CONFIG = {
     nameHighlight: "Kiarash",
     handle: "@KiarashS",
 
-    // A butterfly flies in and settles on the last letter of your name, then
-    // basks there. Set to false for none. The note is what it says when a
-    // visitor points at it, focuses it or taps it; an empty text leaves the
-    // butterfly as decoration, hidden from screen readers.
+    // A butterfly flies in and settles on the last letter of `nameHighlight`
+    // above — the "h" that ends "Kiarash" — then basks there. With no
+    // highlight it goes to the end of the whole name. Set to false for none.
+    // The note is what it says when a visitor taps or focuses it; drop
+    // `butterflyNote` and the butterfly is decoration, hidden from screen
+    // readers rather than offered as a button that does nothing.
     butterfly: true,
     butterflyNote: {
       title: "Why a butterfly?",
