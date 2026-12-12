@@ -609,8 +609,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    tapping it opens a note saying why it is there.
    ================================================================== */
 .butterfly {
-  --butterfly-glow: drop-shadow(0 0 2px rgba(251, 191, 36, 0.55))
-                    drop-shadow(0 0 7px rgba(245, 158, 11, 0.35));
+  /* Exactly the values blog.kiarashs.ir serves: #fbbf2466 at 1.5px and
+     #f59e0b2e at 5px. The first port took these from an older commit, where
+     they were half again as strong and half again as wide. */
+  --butterfly-glow: drop-shadow(0 0 1.5px rgba(251, 191, 36, 0.40))
+                    drop-shadow(0 0 5px rgba(245, 158, 11, 0.18));
   position: absolute;
   left: 0; top: 0;
   z-index: 5;
@@ -640,6 +643,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .butterfly[data-state="flying"],
 .butterfly[data-state="resting"] { opacity: 1; }
 .butterfly[data-state="resting"] { pointer-events: auto; }
+/* A bigger target than the drawing. The blog does this too: the butterfly
+   is roughly 30px of mostly-empty box with thin wings in it, well under the
+   24px a pointer target wants and far under a fingertip, so the hit area
+   reaches 10px past it on every side. Invisible, and it cannot cover the
+   letters because it takes no paint. */
+.butterfly::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+}
 .butterfly:focus-visible { outline: 2px solid var(--accent-ink-to); outline-offset: 3px; }
 .butterfly svg {
   display: block;
@@ -676,54 +690,56 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 @keyframes bf-glow {
   0%, 40%, 100% { filter: var(--butterfly-glow); }
-  11% { filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.85))
-               drop-shadow(0 0 12px rgba(245, 158, 11, 0.60)); }
+  11% { filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.60))
+               drop-shadow(0 0 8px rgba(245, 158, 11, 0.30)); }
 }
 
-/* Stirred. A resting butterfly that notices you: pointing at it starts a
-   steady, unhurried beat, and clicking it sets off a short burst as though
-   it were about to leave, which settles back on its own. Two speeds rather
-   than one, because a single reaction cannot say both "noticed" and
-   "startled" — and neither is the flight beat, which at 0.14s reads as
-   frantic on something sitting still.
+/* Stirred — the blog's own beat, not an invented one. blog.kiarashs.ir has
+   no hover or click reaction at all: its wings move at bf-flap's 0.14s in
+   flight, and on the 3.4s resting cycle, and nowhere else. So "the same
+   flutter as the blog" can only mean that flap, which is what pointing at
+   it or clicking it starts here. An earlier pass had two invented speeds,
+   0.5s for hover and 0.16s for a click; both are gone.
 
    Hover is gated to a real pointer. On a touch screen the hover state
    sticks after a tap, so a phone would be left with a butterfly beating its
-   wings at nobody until something else is touched. */
+   wings at nobody until something else is touched — which is also why a tap
+   sets the class below, and why the class outlives the pointer. */
 @media (hover: hover) and (pointer: fine) {
   .butterfly[data-state="resting"]:hover .butterfly__wing {
-    animation: bf-stir 0.5s ease-in-out infinite alternate;
+    animation: bf-flap 0.14s ease-in-out infinite alternate;
   }
 }
 .butterfly[data-state="resting"].is-stirred .butterfly__wing {
-  animation: bf-flap 0.16s ease-in-out infinite alternate;
+  animation: bf-flap 0.14s ease-in-out infinite alternate;
 }
-@keyframes bf-stir { to { transform: scaleX(0.45); } }
 
 /* The glow keeps the wings' clock, as it does at rest — the light comes
-   from the wings, so it has to brighten as they close. */
+   from the wings, so it brightens as they close. One beat is 0.14s each
+   way, so the glow runs the same 0.14s alternating, between exactly the two
+   values the resting pulse moves between. */
 :root[data-theme="dark"] .butterfly[data-state="resting"].is-stirred svg {
-  animation: bf-lantern 0.32s ease-in-out infinite alternate;
+  animation: bf-lantern 0.14s ease-in-out infinite alternate;
 }
 @media (hover: hover) and (pointer: fine) {
   :root[data-theme="dark"] .butterfly[data-state="resting"]:hover svg {
-    animation: bf-lantern 1s ease-in-out infinite alternate;
+    animation: bf-lantern 0.14s ease-in-out infinite alternate;
   }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .butterfly[data-state="resting"].is-stirred svg {
-    animation: bf-lantern 0.32s ease-in-out infinite alternate;
+    animation: bf-lantern 0.14s ease-in-out infinite alternate;
   }
   @media (hover: hover) and (pointer: fine) {
     :root:not([data-theme="light"]) .butterfly[data-state="resting"]:hover svg {
-      animation: bf-lantern 1s ease-in-out infinite alternate;
+      animation: bf-lantern 0.14s ease-in-out infinite alternate;
     }
   }
 }
 @keyframes bf-lantern {
   from { filter: var(--butterfly-glow); }
-  to   { filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.95))
-                 drop-shadow(0 0 14px rgba(245, 158, 11, 0.65)); }
+  to   { filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.60))
+                 drop-shadow(0 0 8px rgba(245, 158, 11, 0.30)); }
 }
 
 .butterfly__vein { fill: none; stroke: #111; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

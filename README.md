@@ -187,12 +187,17 @@ on a near-black page otherwise let its outline sink into the background. The
 light theme keeps the plain shadow: on a pale page a glow reads as a yellow
 haze, and the black border already stands out.
 
-**It reacts to you.** Pointing at a resting butterfly starts a steady,
-unhurried beat; clicking it sets off a short burst, as though it were about
-to leave, which settles back on its own after 900ms. Two speeds rather than
-one, because a single reaction cannot say both *noticed* and *startled* —
-and neither is the flight beat, which at 0.14s reads as frantic on something
-sitting still. The glow follows the wings at both speeds.
+**It reacts to you.** Pointing at a resting butterfly, or clicking it, sets
+its wings fluttering at `bf-flap`'s 0.14s — the blog's own beat, the one it
+uses in flight. The glow keeps the same clock, brightening as the wings
+close. A click holds the flutter for 900ms afterwards, which is what makes
+it work on a phone: there is no hover on a touch screen, so without that a
+tap would do nothing to the wings.
+
+The blog itself has no hover or click reaction — its wings move in flight
+and on the resting cycle and nowhere else — so this part is an addition, not
+a port. What *is* taken from it is the beat: an earlier version here invented
+two speeds, 0.5s for hover and 0.16s for a click, and they are gone.
 
 Hover is gated behind `(hover: hover) and (pointer: fine)`. On a touch screen
 the hover state sticks after a tap, which would leave a phone with a
@@ -207,11 +212,17 @@ still get a flutter the moment the pointer crossed it.
 A `ResizeObserver` re-perches it when the card reflows.
 
 The drawing, the flight, the resting beat, the dark-theme glow and the note
-are ported from
-[KiarashS/personal-academic-blog](https://github.com/KiarashS/personal-academic-blog),
-where the same butterfly sits on the site's title. The hover and click
-reactions are not — that project's wings only move in flight and on the
-resting cycle.
+are ported from [blog.kiarashs.ir](https://blog.kiarashs.ir/)
+([KiarashS/personal-academic-blog](https://github.com/KiarashS/personal-academic-blog)),
+where the same butterfly sits on the site's title.
+
+**The values come from the deployed stylesheet, not from the repository.**
+The first port read `personal-academic-blog` at `30bf40a` and took a glow of
+`2px/55%` and `7px/35%`; the live site had since softened it to `1.5px/40%`
+and `5px/18%`, and the two sat visibly apart with nothing to say so. The
+glow is now pinned numerically in `checks.js`, so if the blog changes again
+this fails rather than drifting — which is right: someone then has to decide,
+instead of the two quietly diverging a second time.
 
 ### The typed tagline
 

@@ -479,6 +479,29 @@ const contrast = (a, b) => {
       ? ok('dark theme: the butterfly glows, pulsing with its wings')
       : bad(`dark theme glow: gold filter=${atRest.lit}, animation="${atRest.glow}"`);
 
+    /* The glow pinned to the numbers blog.kiarashs.ir serves, not merely to
+       "some gold". This is the check that was missing: the first port took
+       these from a commit where they were 2px/0.55 and 7px/0.35, the live
+       site had since softened them to 1.5px/0.40 and 5px/0.18, and nothing
+       here could tell the two apart. Change the blog and this fails — which
+       is correct, because then these are out of date and someone has to
+       decide, rather than the two quietly drifting apart again. */
+    /* Compared as numbers, not as text. A custom property comes back as the
+       literal token the author typed, so "0.40" and "0.4" are the same glow
+       and different strings. */
+    const BLOG_GLOW = [1.5, 251, 191, 36, 0.4, 5, 245, 158, 11, 0.18];
+    const declared = await dark.evaluate(() =>
+      getComputedStyle(document.querySelector('.butterfly'))
+        .getPropertyValue('--butterfly-glow'));
+    /* Each drop-shadow is "0 0 <blur> rgba(r, g, b, a)": drop the two zeros. */
+    const got = (declared.match(/drop-shadow\(([^)]*\)[^)]*)\)/g) || [])
+      .flatMap((d) => (d.match(/[\d.]+/g) || []).map(Number).slice(2));
+    const same = got.length === BLOG_GLOW.length &&
+                 got.every((n, i) => Math.abs(n - BLOG_GLOW[i]) < 0.005);
+    same
+      ? ok("the glow is the blog's: 1.5px at 40%, 5px at 18%")
+      : bad(`glow drifted from the blog's\n      want ${BLOG_GLOW.join(' ')}\n      got  ${got.join(' ')}`);
+
     /* The page carries two parallel sets of dark rules — one under
        prefers-color-scheme, one under [data-theme="dark"] for a visitor who
        picked Dark from the toggle — and everything else in this suite reaches
@@ -503,30 +526,43 @@ const contrast = (a, b) => {
       ? ok('the glow is there for a visitor who picks Dark, not only for a dark system')
       : bad(`[data-theme="dark"] glow: gold filter=${chosen.lit}, animation="${chosen.glow}"`);
 
+    /* The reaction has to be the blog's own beat, not something near it.
+       Pinned to the value rather than just "faster than resting", because
+       the whole point of this pass was that an invented 0.5s had drifted
+       away from what blog.kiarashs.ir actually serves. */
+    const BLOG_FLAP = 0.14;
     await dark.hover('.butterfly');
     await dark.waitForTimeout(150);
     const hovered = await read();
-    hovered.wing !== atRest.wing && hovered.wingMs < atRest.wingMs
-      ? ok(`pointing at it stirs its wings (${atRest.wingMs}s → ${hovered.wingMs}s)`)
-      : bad(`hover did not stir the wings: "${atRest.wing}" → "${hovered.wing}"`);
+    hovered.wing === 'bf-flap' && hovered.wingMs === BLOG_FLAP
+      ? ok(`pointing at it flutters its wings at the blog's beat (${BLOG_FLAP}s)`)
+      : bad(`hover beat is "${hovered.wing}" at ${hovered.wingMs}s, not bf-flap at ${BLOG_FLAP}s`);
     hovered.glow !== atRest.glow
-      ? ok('the glow follows the stirred wings')
-      : bad('the glow ignored the stir');
+      ? ok('the glow follows the fluttering wings')
+      : bad('the glow ignored the flutter');
 
     await dark.click('.butterfly');
     await dark.waitForTimeout(150);
     const clicked = await read();
-    clicked.stirred && clicked.wingMs < hovered.wingMs
-      ? ok(`clicking startles it into a burst (${hovered.wingMs}s → ${clicked.wingMs}s)`)
-      : bad(`click did not startle it: is-stirred=${clicked.stirred}, ${clicked.wingMs}s`);
+    clicked.stirred && clicked.wing === 'bf-flap' && clicked.wingMs === BLOG_FLAP
+      ? ok('clicking flutters it at the same beat and holds it there')
+      : bad(`click: is-stirred=${clicked.stirred}, "${clicked.wing}" at ${clicked.wingMs}s`);
 
-    /* And it settles on its own. Move the pointer off first, or the hover
-       stir is what we would be looking at. */
+    /* The click's reason to exist, separately from hover: it outlives the
+       pointer. On a phone there is no hover at all, so without this a tap
+       would do nothing to the wings. Move the pointer away and the flutter
+       has to carry on — then stop by itself. */
     await dark.mouse.move(5, 5);
-    await dark.waitForTimeout(1100);
+    await dark.waitForTimeout(250);
+    const held = await read();
+    held.stirred && held.wing === 'bf-flap'
+      ? ok('the flutter outlives the pointer leaving, so a tap works too')
+      : bad(`it stopped as soon as the pointer left: is-stirred=${held.stirred}, "${held.wing}"`);
+
+    await dark.waitForTimeout(900);
     const settled = await read();
     !settled.stirred && settled.wing === atRest.wing
-      ? ok('the burst settles back to the resting beat on its own')
+      ? ok('and then settles back to the resting beat on its own')
       : bad(`it did not settle: is-stirred=${settled.stirred}, wings="${settled.wing}"`);
     await dark.close();
   }
