@@ -23,6 +23,21 @@ window.LINKTREE_CONFIG = {
     nameHighlight: "Kiarash",
     handle: "@KiarashS",
 
+    // A butterfly flies in and settles on the last letter of your name, then
+    // basks there. Set to false for none. The note is what it says when a
+    // visitor points at it, focuses it or taps it; an empty text leaves the
+    // butterfly as decoration, hidden from screen readers.
+    butterfly: true,
+    butterflyNote: {
+      title: "Why a butterfly?",
+      text:
+        "My mother's name, Parvaneh, means butterfly in Persian. Everything good in me " +
+        "began with her, and on my darkest days she is still the light I look for. " +
+        // A non-breaking space, so the closing sentence never starts with
+        // "This" stranded at the end of a line.
+        "This\u00a0is her, resting on my name.",
+    },
+
     // A single string shows as static text. A LIST types itself out one
     // phrase at a time, holds, backspaces and moves to the next, forever.
     // Each phrase carries its own article, so the vowel-sound cases read

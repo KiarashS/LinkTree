@@ -33,6 +33,10 @@ const ON_CARD = ['.link__desc', '.handle', '.post__date', '.posts__head',
    the two sets cannot be read in the same pass. */
 const IN_MODAL = ['.mail__note', '.mail__addr', '.mail__label', '.modal__sub']
   .map(notHidden).join(',');
+/* The butterfly's note is a third surface again — denser than the glass, so
+   it carries its own risk. It only exists while the note is open. */
+const IN_NOTE = ['.butterfly-note__title', '.butterfly-note__text']
+  .map(notHidden).join(',');
 const PLACEHOLDERS = [/example\.com/i, /your-handle/i, /YOUR-NUMBER/i, /^#$/];
 
 let failures = 0;
@@ -118,6 +122,18 @@ const contrast = (a, b) => {
     });
     await page.waitForTimeout(700);
     readings.push(...await measure(IN_MODAL));
+
+    /* Close the chooser — its ::backdrop would dim the note too — then open
+       the note by hand. Its own opening is behaviour, checked further down;
+       here the only question is what colour the words are painted on. */
+    await page.evaluate(() => {
+      const d = document.querySelector('dialog[open]');
+      if (d) d.close();
+      const n = document.querySelector('.butterfly-note');
+      if (n) n.setAttribute('data-open', '');
+    });
+    await page.waitForTimeout(400);
+    readings.push(...await measure(IN_NOTE));
 
     const worst = readings.reduce((a, r) => (r.value < a.value ? r : a), { what: null, value: 99 });
     worst.value >= MIN_CONTRAST
@@ -254,6 +270,152 @@ const contrast = (a, b) => {
       : bad(`row backdrop-filter is a no-op (${pct}%) — something above it is transformed`);
     await page.reload();                      // undo the override for later checks
     await page.waitForTimeout(2600);
+  }
+
+  /* The butterfly flies in once and perches on the ascender of the name's
+     last letter. Two things can go wrong and neither shows up as an error:
+     the flight can never finish, leaving it stuck mid-air or invisible, and
+     it can land too low and sit *on* the letter instead of on top of it —
+     at PERCH 0 it covered the "h" outright and the name read
+     "Soleimanzaden". The second one is measured in pixels, because the
+     margin is a few of them and no amount of looking at the code shows it. */
+  {
+    await page.reload();
+    await page.waitForSelector('.butterfly');
+    const state = () => page.$eval('.butterfly', (b) => b.dataset.state);
+
+    let flew = false;
+    for (let t = 0; t < 70; t++) {            // ~7s; 0.9s wait + 3.6s flight
+      if ((await state()) === 'flying') flew = true;
+      if ((await state()) === 'resting') break;
+      await page.waitForTimeout(100);
+    }
+    const landed = (await state()) === 'resting';
+    flew && landed
+      ? ok('butterfly flew in and landed')
+      : bad(`butterfly state: flew=${flew}, resting=${landed} (now "${await state()}")`);
+
+    /* How much of the name's ink does it cover? Crop to the last letter,
+       then compare three renders: the letter alone, the bare background,
+       and the letter with the butterfly over it. The first two give the
+       pixels that are ink; the third says how many of those it took. */
+    if (PNG && landed) {
+      const crop = await page.evaluate(() => {
+        const name = document.querySelector('.name');
+        const walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, null, false);
+        let last = null;
+        while (walker.nextNode()) last = walker.currentNode;
+        const text = last.data.replace(/\s+$/, '');
+        const range = document.createRange();
+        range.setStart(last, text.length - 1);
+        range.setEnd(last, text.length);
+        const r = range.getBoundingClientRect();
+        return { x: Math.floor(r.left), y: Math.floor(r.top),
+                 width: Math.ceil(r.width), height: Math.ceil(r.height) };
+      });
+      /* Three renders of the same crop, each one hiding a little more. The
+         styles are additive and the page is reloaded afterwards. */
+      const withBug = PNG.sync.read(await page.screenshot({ clip: crop }));
+      await page.addStyleTag({ content: '.butterfly{display:none!important}' });
+      const bare = PNG.sync.read(await page.screenshot({ clip: crop }));
+      await page.addStyleTag({ content: '.name{visibility:hidden!important}' });
+      const blank = PNG.sync.read(await page.screenshot({ clip: crop }));
+
+      const differs = (a, b, i) =>
+        Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) +
+        Math.abs(a.data[i + 2] - b.data[i + 2]) > 24;
+      let ink = 0, taken = 0;
+      for (let i = 0; i < bare.data.length; i += 4) {
+        if (!differs(bare, blank, i)) continue;   // not a glyph pixel
+        ink++;
+        if (differs(withBug, bare, i)) taken++;
+      }
+      const pct = ink ? (100 * taken / ink) : 0;
+      /* Its feet are meant to touch the top of the stem, so a little is
+         right and none at all would mean it is floating. The threshold is
+         measured, not guessed: perched it covers ~1%, and at PERCH 0 — the
+         state where the name read "Soleimanzaden" — it covers ~11%. A tenth
+         of a letter's ink is enough to destroy it, because what it takes is
+         the top of the stem and the arch, which is all that separates an
+         "h" from an "n". 5% sits between the two with room either side. */
+      ink > 50 && pct < 5
+        ? ok(`butterfly perches on the last letter, covering ${pct.toFixed(1)}% of its ink`)
+        : bad(ink <= 50 ? `could not find the last letter's ink (${ink}px)`
+                        : `butterfly covers ${pct.toFixed(1)}% of the last letter — it is sitting on the glyph, not on top of it`);
+      await page.reload();
+      await page.waitForTimeout(5200);
+    }
+
+    /* The note. A click opens it, a second click closes it, Escape closes
+       it, and aria-expanded has to follow — a sighted reader sees the note
+       either way, so only the attribute tells a screen reader. */
+    const open = () => page.$eval('.butterfly-note', (n) => n.hasAttribute('data-open'));
+    const expanded = () => page.$eval('.butterfly', (b) => b.getAttribute('aria-expanded'));
+    await page.click('.butterfly');
+    await page.waitForTimeout(200);
+    const opened = (await open()) && (await expanded()) === 'true';
+    opened ? ok('butterfly note opens on click, aria-expanded set')
+           : bad(`butterfly note did not open (open=${await open()}, aria-expanded=${await expanded()})`);
+
+    /* Inside the card, and pointing at the butterfly rather than past it. */
+    if (opened) {
+      const fit = await page.evaluate(() => {
+        const card = document.getElementById('card').getBoundingClientRect();
+        const n = document.querySelector('.butterfly-note').getBoundingClientRect();
+        const b = document.querySelector('.butterfly').getBoundingClientRect();
+        /* Not merely inside — off the rim, when there is room to be. Flush
+           against the edge reads as clipped, and the clamp lands it exactly
+           there unless placeNote keeps a margin. On a narrow screen the note
+           is as wide as the card and the margin has to give way, so the
+           requirement is only as strong as the slack allows. */
+        const want = Math.min(6, Math.max(0, (card.width - n.width) / 2));
+        return { inside: n.left >= card.left + want - 1 && n.right <= card.right - want + 1,
+                 above: n.bottom <= b.top + 2,
+                 arrow: +getComputedStyle(document.querySelector('.butterfly-note'))
+                          .getPropertyValue('--arrow-x').replace('px', ''),
+                 width: n.width };
+      });
+      fit.inside && fit.above && fit.arrow > 0 && fit.arrow < fit.width
+        ? ok('butterfly note sits inside the card with its arrow on the butterfly')
+        : bad(`butterfly note placement: inside=${fit.inside}, above=${fit.above}, arrow=${fit.arrow} of ${fit.width}`);
+    }
+
+    /* Both of these have to see the note open first, or they pass on a note
+       that never opened at all — which is exactly what a broken click
+       handler looks like, and it sailed through the first time. */
+    const closes = async (how, act) => {
+      if (!(await open())) {
+        await page.click('.butterfly');
+        await page.waitForTimeout(200);
+      }
+      if (!(await open())) { bad(`${how}: could not open the note to close it`); return; }
+      await act();
+      await page.waitForTimeout(200);
+      !(await open()) ? ok(`${how} closes the butterfly note`)
+                      : bad(`${how} left the butterfly note open`);
+    };
+    await closes('Escape', () => page.keyboard.press('Escape'));
+    (await expanded()) === 'false'
+      ? ok('aria-expanded goes back to false when the note closes')
+      : bad(`aria-expanded is "${await expanded()}" with the note shut`);
+    await closes('a click outside', () => page.mouse.click(5, 5));
+  }
+
+  /* Reduced motion: it is already there, and never flies. */
+  {
+    const rm = await browser.newPage({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });
+    await rm.goto(PAGE);
+    await rm.waitForSelector('.butterfly');
+    let flew = false;
+    for (let t = 0; t < 30; t++) {
+      if (await rm.$eval('.butterfly', (b) => b.dataset.state === 'flying')) flew = true;
+      await rm.waitForTimeout(100);
+    }
+    const at = await rm.$eval('.butterfly', (b) => b.dataset.state);
+    at === 'resting' && !flew
+      ? ok('reduced motion: butterfly is already resting, no flight')
+      : bad(`reduced motion: state=${at}, flew=${flew}`);
+    await rm.close();
   }
 
   /* The interest walk plays once and then stops. It used to loop, which was

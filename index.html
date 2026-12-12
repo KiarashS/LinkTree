@@ -94,6 +94,7 @@
      instead of through the text. */
   --pane:       rgba(255, 255, 255, 0.36);
   --tip-bg:     rgba(255, 255, 255, 0.34);
+  --note-bg:    rgba(247, 248, 253, 0.97);
   --modal-bg:   rgba(240, 242, 250, 0.52);
 
   /* Liquid glass: a transparent, heavily saturated pane with a bright
@@ -165,6 +166,7 @@
     --bokeh-blur:    10px;
     --pane:          rgba(14, 15, 26, 0.24);
     --tip-bg:        rgba(26, 27, 41, 0.34);
+    --note-bg:       rgba(24, 25, 38, 0.97);
     --modal-bg:      rgba(17, 18, 28, 0.50);
     /* Lower saturate/brightness than before: at 200% the filter amplified
        the blob colour before the pane ever covered it. */
@@ -214,6 +216,7 @@
   --bokeh-blur:    10px;
   --pane:          rgba(14, 15, 26, 0.24);
   --tip-bg:        rgba(26, 27, 41, 0.34);
+  --note-bg:       rgba(24, 25, 38, 0.97);
   --modal-bg:      rgba(17, 18, 28, 0.50);
   /* Lower saturate/brightness than before: at 200% the filter amplified
      the blob colour before the pane ever covered it. */
@@ -597,6 +600,157 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   0%, 100% { background-position: 100% 0; }
   50%      { background-position: 0 0; }
 }
+
+/* ==================================================================
+   4b. The butterfly on the name
+   Ported from the personal-academic-blog project. A monarch crosses the
+   page from the left once the name has arrived, drops onto the ascender
+   of its last letter and basks there. Pointing at it, focusing it or
+   tapping it opens a note saying why it is there.
+   ================================================================== */
+.butterfly {
+  --butterfly-glow: drop-shadow(0 0 2px rgba(251, 191, 36, 0.55))
+                    drop-shadow(0 0 7px rgba(245, 158, 11, 0.35));
+  position: absolute;
+  left: 0; top: 0;
+  z-index: 5;
+  /* Sized against the name's own type scale, so it sits on the letter at
+     the same proportion on a phone and on a desktop. */
+  font-size: clamp(23px, 5.2vw, 29px);
+  width: 0.72em;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  /* Out of sight until it is flying or resting, so with scripts off there
+     is no butterfly at all rather than one parked in a corner. */
+  opacity: 0;
+  pointer-events: none;
+}
+.butterfly[data-state="flying"],
+.butterfly[data-state="resting"] { opacity: 1; }
+.butterfly[data-state="resting"] { pointer-events: auto; }
+.butterfly:focus-visible { outline: 2px solid var(--accent-ink-to); outline-offset: 3px; }
+.butterfly svg {
+  display: block;
+  width: 100%; height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 1.5px 1.5px rgba(0, 0, 0, 0.22));
+}
+
+/* Seen from above, a wing beat is the wing folding in towards the body and
+   out again: each side scales across the body's line. Quick and steady in
+   flight; at rest, two quick beats and a long pause with the wings open.
+   transform-origin is 0 0 because with transform-box: view-box a percentage
+   is measured from the coordinate system's origin, not the viewBox corner —
+   50% 50% would fold the wings onto a point 50 units beside the body. */
+.butterfly__wing { transform-box: view-box; transform-origin: 0 0; }
+.butterfly[data-state="flying"]  .butterfly__wing { animation: bf-flap 0.14s ease-in-out infinite alternate; }
+.butterfly[data-state="resting"] .butterfly__wing { animation: bf-rest 3.4s ease-in-out 0.6s infinite; }
+@keyframes bf-flap { to { transform: scaleX(0.15); } }
+@keyframes bf-rest {
+  0%, 22%, 100% { transform: scaleX(1); }
+  6%, 16%       { transform: scaleX(0.2); }
+  11%           { transform: scaleX(0.95); }
+}
+
+/* On the dark theme, a lantern: black edges on a near-black page would
+   otherwise lose the outline. The glow brightens with each pair of beats.
+   The light theme keeps the plain shadow — on a pale page a glow reads as a
+   yellow haze, and the black border already stands out. */
+:root[data-theme="dark"] .butterfly svg { filter: var(--butterfly-glow); }
+:root[data-theme="dark"] .butterfly[data-state="resting"] svg { animation: bf-glow 3.4s ease-in-out 0.6s infinite; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .butterfly svg { filter: var(--butterfly-glow); }
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"] svg { animation: bf-glow 3.4s ease-in-out 0.6s infinite; }
+}
+@keyframes bf-glow {
+  0%, 40%, 100% { filter: var(--butterfly-glow); }
+  11% { filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.85))
+               drop-shadow(0 0 12px rgba(245, 158, 11, 0.60)); }
+}
+
+.butterfly__vein { fill: none; stroke: #111; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.butterfly__band { fill: none; stroke: #111; stroke-width: 9; }
+.butterfly__rim  { fill: none; stroke: #111; stroke-width: 2.6; }
+.butterfly__dot  { fill: #fff; }
+.butterfly__body { fill: #111; stroke: color-mix(in srgb, var(--text) 30%, transparent); stroke-width: 0.6; }
+.butterfly__antenna {
+  fill: none;
+  stroke: color-mix(in srgb, #111 65%, var(--text));
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+/* The note above the resting butterfly. Hidden by visibility rather than
+   display, so it can be measured before it shows and aria-describedby can
+   still read it. Nearly opaque on purpose, unlike the rest of the page: the
+   little arrow is a rotated square, and over a translucent panel the overlap
+   would show as a darker wedge. */
+.butterfly-note {
+  position: absolute;
+  left: 0; top: 0;
+  z-index: 6;
+  width: max-content;
+  max-width: min(272px, 100%);   /* placeNote keeps a margin inside the card */
+  padding: 11px 13px 12px;
+  border-radius: 13px;
+  background-color: var(--note-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s linear .16s;
+}
+.butterfly-note::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: calc(var(--arrow-x, 50%) - 5px);
+  width: 10px; height: 10px;
+  background-color: var(--note-bg);
+  border-right: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  transform: rotate(45deg);
+}
+.butterfly[data-state="resting"]:hover + .butterfly-note,
+.butterfly[data-state="resting"]:focus-visible + .butterfly-note,
+.butterfly-note[data-open] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity .16s var(--ease), transform .16s var(--ease);
+}
+.butterfly-note__title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent-ink-to);
+}
+.butterfly-note__text {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .butterfly[data-state="resting"] .butterfly__wing,
+  :root[data-theme="dark"] .butterfly[data-state="resting"] svg,
+  :root:not([data-theme="light"]) .butterfly[data-state="resting"] svg { animation: none; }
+  .butterfly-note { transform: none; }
+}
+
 .handle {
   margin: 0;
   font-size: 14.5px;
@@ -2126,6 +2280,313 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
       showToast('Contact card downloaded');
     });
+
+    /* ---------------- The butterfly ----------------
+       Ported from the personal-academic-blog project (React there, plain DOM
+       here). A monarch crosses the page from off-screen left once the name
+       has arrived, drops onto the ascender of its last letter and basks
+       there. Pointing at it, focusing it or tapping it opens the note.
+
+       The whole thing lives in script: nothing is in the page's HTML, so with
+       scripts off there is no butterfly rather than one parked in a corner. */
+    (function butterfly() {
+      var profile = CFG.profile || {};
+      if (profile.butterfly === false) return;
+      var note = profile.butterflyNote || {};
+      var hasNote = !!(note.title && note.text);
+
+      var frame = document.getElementById('card');
+      var name  = frame && frame.querySelector('.name');
+      if (!name) return;
+
+      var FLIGHT_MS = 3600;   // the flight in
+      var DELAY_MS  = 900;    // after the name's entrance has played
+      var REST_TILT = -14;    // leaning into the name, the way it settles
+      var FEET = { x: 0.5, y: 0.66 };   // where its feet are in its own box
+      /* How far above the letter's ink the feet sit, as a share of the
+         butterfly's height. The blog's name is roughly twice this one's, so
+         the same drawing lands with far more of its body over the glyph here:
+         at 0 it covered the "h" outright and the name read "Soleimanzaden".
+         This perches it on the ascender with only its feet overlapping. */
+      var PERCH = 0.24;
+
+      /* ---- the drawing ----
+         A monarch seen from above, head up, in a box from -50 to 50: golden
+         wings, black veins, a black border along the outer edges carrying two
+         rows of white dots, and a cluster of white spots near each forewing's
+         tip. One side is drawn and the other mirrored; each wing is clipped to
+         its own outline so the band and the veins stay inside it. Each side is
+         one group, which is what the stylesheet folds about the body. */
+      var FORE = 'M-2-3C-10-15-25-31-41-36C-47-38-51-33-49-26C-47-16-41-6-34-1C-24 3-12 3-2 1Z';
+      var HIND = 'M-2 2C-14 0-30 4-36 14C-40 22-37 32-29 36C-21 40-11 34-6 24C-3 16-2 9-2 2Z';
+      var FORE_EDGE = 'M-41-36C-47-38-51-33-49-26C-47-16-41-6-34-1';
+      var HIND_EDGE = 'M-36 14C-40 22-37 32-29 36C-21 40-11 34-6 24';
+      var FORE_VEINS = 'M-3-2-30-31M-3-2-44-27M-4-1-46-17M-5 0-40-6M-3-2-36-32M-18-13-22-20-30-21M-14-5-24-9-34-12';
+      var HIND_VEINS = 'M-3 3-33 17M-3 4-35 27M-3 5-27 35M-3 6-17 36M-3 7-9 28M-12 8-20 14-24 22';
+      var FORE_DOTS = [[-46,-31,1.3],[-48,-25,1.2],[-47,-19,1.2],[-45,-13,1.1],[-42,-8,1.1],
+                       [-38,-4,1],[-43,-29,1],[-44,-23,0.9],[-43,-17,0.9],[-41,-12,0.9]];
+      var APEX_DOTS = [[-38,-30,1.6],[-33,-29,1.3],[-36,-25,1.2],[-30,-25,1]];
+      var HIND_DOTS = [[-37,19,1.1],[-37,25,1.1],[-34,31,1.1],[-29,35,1.1],[-23,36,1.1],
+                       [-17,34,1.1],[-12,30,1],[-34,21,0.9],[-33,27,0.9],[-29,31,0.9],
+                       [-23,32,0.9],[-17,30,0.9]];
+
+      function dots(list) {
+        return list.map(function (d) {
+          return '<circle class="butterfly__dot" cx="' + d[0] + '" cy="' + d[1] + '" r="' + d[2] + '"/>';
+        }).join('');
+      }
+      function wings() {
+        return '<g clip-path="url(#bf-fore-clip)">' +
+            '<path d="' + FORE + '" fill="url(#bf-fore)"/>' +
+            '<path class="butterfly__vein" d="' + FORE_VEINS + '"/>' +
+            '<path class="butterfly__band" d="' + FORE_EDGE + '"/>' +
+            '<path class="butterfly__rim" d="' + FORE + '"/>' +
+            dots(APEX_DOTS) + dots(FORE_DOTS) +
+          '</g>' +
+          '<g clip-path="url(#bf-hind-clip)">' +
+            '<path d="' + HIND + '" fill="url(#bf-hind)"/>' +
+            '<path class="butterfly__vein" d="' + HIND_VEINS + '"/>' +
+            '<path class="butterfly__band" d="' + HIND_EDGE + '"/>' +
+            '<path class="butterfly__rim" d="' + HIND + '"/>' +
+            dots(HIND_DOTS) +
+          '</g>';
+      }
+      var DRAWING =
+        '<svg viewBox="-50 -50 100 100" aria-hidden="true" focusable="false">' +
+          '<defs>' +
+            '<clipPath id="bf-fore-clip"><path d="' + FORE + '"/></clipPath>' +
+            '<clipPath id="bf-hind-clip"><path d="' + HIND + '"/></clipPath>' +
+            /* Darker gold at the body, brightening towards the edges. */
+            '<radialGradient id="bf-fore" cx="0" cy="0" r="52" gradientUnits="userSpaceOnUse">' +
+              '<stop offset="0" stop-color="#b45309"/><stop offset="0.35" stop-color="#f59e0b"/>' +
+              '<stop offset="0.75" stop-color="#fbbf24"/><stop offset="1" stop-color="#fcd34d"/>' +
+            '</radialGradient>' +
+            '<radialGradient id="bf-hind" cx="0" cy="0" r="44" gradientUnits="userSpaceOnUse">' +
+              '<stop offset="0" stop-color="#b45309"/><stop offset="0.4" stop-color="#f59e0b"/>' +
+              '<stop offset="1" stop-color="#fcd34d"/>' +
+            '</radialGradient>' +
+          '</defs>' +
+          '<g class="butterfly__wing">' + wings() + '</g>' +
+          '<g class="butterfly__wing"><g transform="scale(-1 1)">' + wings() + '</g></g>' +
+          '<path class="butterfly__antenna" d="M-1-11C-4-20-8-26-12-30M1-11C4-20 8-26 12-30"/>' +
+          '<circle class="butterfly__body" cx="-12" cy="-30" r="1.6"/>' +
+          '<circle class="butterfly__body" cx="12" cy="-30" r="1.6"/>' +
+          '<ellipse class="butterfly__body" cx="0" cy="4" rx="2.6" ry="14"/>' +
+          '<circle class="butterfly__body" cx="0" cy="-11" r="3"/>' +
+          '<circle class="butterfly__dot" cx="0" cy="-12" r="0.8"/>' +
+          '<circle class="butterfly__dot" cx="-1" cy="-2" r="0.6"/>' +
+          '<circle class="butterfly__dot" cx="1" cy="3" r="0.6"/>' +
+        '</svg>';
+
+      /* ---- the flight ----
+         One cubic curve carries it: out of the start rising, and down onto the
+         letter from above, the way a butterfly drops onto a flower rather than
+         gliding in level. On that, a flutter across the line of flight that
+         dies away towards the landing, so it settles rather than arriving
+         mid-bob. Time is eased out: quick across the page, slowing as it
+         arrives. It faces where it is going, held within 50 degrees of
+         upright — a butterfly banks but does not fly on its side — and turns
+         to the resting tilt over the last fifth. */
+      function cubic(a, b, c, d, t) {
+        var m = 1 - t;
+        return m * m * m * a + 3 * m * m * t * b + 3 * m * t * t * c + t * t * t * d;
+      }
+      function flightPath(from, to, steps) {
+        steps = steps || 90;
+        var dx = to.x - from.x, dy = to.y - from.y;
+        var span = Math.sqrt(dx * dx + dy * dy) || 1;
+        var c1 = { x: from.x + dx * 0.4,  y: from.y + dy * 0.2 - span * 0.12 };
+        var c2 = { x: to.x   - dx * 0.12, y: to.y - span * 0.3 };
+        var normal = { x: -dy / span, y: dx / span };
+        var amplitude = Math.min(34, span * 0.08);
+
+        var points = [], i;
+        for (i = 0; i <= steps; i++) {
+          var t = i / steps;
+          var u = 1 - Math.pow(1 - t, 2.2);
+          var wave = Math.sin(t * Math.PI * 7) * amplitude * Math.pow(1 - t, 1.6);
+          points.push({
+            x: cubic(from.x, c1.x, c2.x, to.x, u) + normal.x * wave,
+            y: cubic(from.y, c1.y, c2.y, to.y, u) + normal.y * wave,
+          });
+        }
+        return points.map(function (point, k) {
+          var t = k / steps;
+          var ahead = points[Math.min(k + 1, steps)];
+          var behind = points[Math.max(k - 1, 0)];
+          var heading = Math.atan2(ahead.y - behind.y, ahead.x - behind.x) * 180 / Math.PI + 90;
+          var wrapped = ((((heading + 180) % 360) + 360) % 360) - 180;
+          var flying = Math.max(-50, Math.min(50, wrapped));
+          var settle = Math.min(1, Math.max(0, (t - 0.8) / 0.2));
+          return { x: point.x, y: point.y, rotate: flying + (REST_TILT - flying) * settle };
+        });
+      }
+
+      /* The top of the name's last letter: the ascender of the "h" in
+         "Soleimanzadeh". The letter's box comes from a range over it, and the
+         ink's top from the font's own measurements — the box includes the
+         font's leading, which would park the butterfly in mid-air above the
+         letter. The stem sits in the first part of an "h", so the feet go
+         there and not over the arch. */
+      function target() {
+        var walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, null, false);
+        var last = null;
+        while (walker.nextNode()) last = walker.currentNode;
+        var text = last ? last.data.replace(/\s+$/, '') : '';
+        if (!last || !text) return null;
+
+        var range = document.createRange();
+        range.setStart(last, text.length - 1);
+        range.setEnd(last, text.length);
+        var box = range.getBoundingClientRect();
+        if (!box.width) return null;
+
+        var style = getComputedStyle(name);
+        var inkTop = box.top + box.height * 0.18;
+        var context = document.createElement('canvas').getContext('2d');
+        if (context) {
+          context.font = style.fontStyle + ' ' + style.fontWeight + ' ' +
+                         style.fontSize + ' ' + style.fontFamily;
+          var metrics = context.measureText(text.slice(-1));
+          var content = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+          if (content > 0) {
+            var scale = box.height / content;
+            inkTop = box.top +
+              (metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent) * scale;
+          }
+        }
+        var origin = frame.getBoundingClientRect();
+        return { x: box.left + box.width * 0.24 - origin.x, y: inkTop - origin.y };
+      }
+
+      /* ---- the elements ---- */
+      var bug, popover = null;
+      if (hasNote) {
+        bug = document.createElement('button');
+        bug.type = 'button';
+        bug.setAttribute('aria-label', note.title);
+        bug.setAttribute('aria-describedby', 'butterfly-note');
+        bug.setAttribute('aria-expanded', 'false');
+        bug.tabIndex = -1;
+      } else {
+        bug = document.createElement('span');
+        bug.setAttribute('aria-hidden', 'true');
+      }
+      bug.className = 'butterfly';
+      bug.dataset.state = 'hidden';
+      bug.innerHTML = DRAWING;
+      frame.appendChild(bug);
+
+      if (hasNote) {
+        popover = document.createElement('span');
+        popover.className = 'butterfly-note';
+        popover.id = 'butterfly-note';
+        popover.setAttribute('role', 'tooltip');
+        popover.innerHTML =
+          '<strong class="butterfly-note__title">' + esc(note.title) + '</strong>' +
+          '<span class="butterfly-note__text">' + esc(note.text) + '</span>';
+        frame.appendChild(popover);
+      }
+
+      var flight = null, resting = false, timer = 0;
+
+      /* A place for its feet, as the transform that puts them there. */
+      function transform(step) {
+        return 'translate(' + (step.x - bug.offsetWidth * FEET.x) + 'px, ' +
+                              (step.y - bug.offsetHeight * (FEET.y + PERCH)) + 'px) ' +
+               'rotate(' + step.rotate + 'deg)';
+      }
+
+      /* The note above the resting butterfly, centred on it and kept inside
+         the card, with its arrow still pointing at the butterfly. */
+      function placeNote(at) {
+        if (!popover) return;
+        /* A margin so the note does not sit flush against the card's edge —
+           without it the clamp parks it exactly on the rim, which reads as
+           clipped rather than placed. It gives way on a narrow screen,
+           where the note is as wide as the card and there is nothing to
+           give: better flush than overflowing. */
+        var EDGE = 14;
+        var room = frame.clientWidth;
+        var width = popover.offsetWidth;
+        var slack = Math.min(EDGE, Math.max(0, (room - width) / 2));
+        var left = Math.max(slack, Math.min(at.x - width / 2, room - width - slack));
+        popover.style.left = left + 'px';
+        popover.style.top = (at.y - bug.offsetHeight * (FEET.y + PERCH)
+                             - popover.offsetHeight - 10) + 'px';
+        popover.style.setProperty('--arrow-x', (at.x - left) + 'px');
+      }
+
+      function setOpen(open) {
+        if (!popover) return;
+        if (open) popover.setAttribute('data-open', '');
+        else popover.removeAttribute('data-open');
+        bug.setAttribute('aria-expanded', String(open));
+      }
+
+      function rest() {
+        var at = target();
+        if (!at) return;
+        bug.style.transform = transform({ x: at.x, y: at.y, rotate: REST_TILT });
+        bug.dataset.state = 'resting';
+        resting = true;
+        if (popover) { bug.tabIndex = 0; placeNote(at); }
+      }
+
+      function land() {
+        var to = target();
+        if (!to) return;
+        /* Off the window's left edge, at about the name's height, so the whole
+           flight crosses what the reader can see. */
+        var origin = frame.getBoundingClientRect();
+        var from = { x: -origin.left - 70, y: to.y - 40 + 110 * Math.random() };
+
+        if (flight) flight.cancel();
+        bug.dataset.state = 'flying';
+        resting = false;
+        if (popover) { bug.tabIndex = -1; setOpen(false); }
+
+        if (!bug.animate) { rest(); return; }
+        flight = bug.animate(
+          flightPath(from, to).map(function (step) { return { transform: transform(step) }; }),
+          { duration: FLIGHT_MS, easing: 'linear', fill: 'forwards' });
+        flight.finished.then(function () {
+          if (flight) flight.cancel();
+          flight = null;
+          rest();
+        }, function () {});
+      }
+
+      /* A reader who asks for less motion finds it already resting. */
+      var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      function start() {
+        if (still) rest();
+        else timer = setTimeout(land, DELAY_MS);
+      }
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(start);
+      else setTimeout(start, 200);
+
+      if (popover) {
+        /* A tap or a click opens the note and a second one closes it: on a
+           phone there is no pointing, and a reader who clicked may want it
+           kept open. A tap anywhere else, or Escape, closes it. */
+        bug.addEventListener('click', function () {
+          if (resting) setOpen(!popover.hasAttribute('data-open'));
+        });
+        document.addEventListener('pointerdown', function (event) {
+          if (!bug.contains(event.target)) setOpen(false);
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') setOpen(false);
+        });
+      }
+
+      /* A resting butterfly follows its letter when the page reflows. */
+      if ('ResizeObserver' in window) {
+        new ResizeObserver(function () { if (resting) rest(); }).observe(frame);
+      }
+    })();
 
     /* ---------------- Interest walk ----------------
        The spotlight walks the chips once, the first time the section comes

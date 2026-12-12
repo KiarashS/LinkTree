@@ -14,6 +14,8 @@ dependencies, no tracking — just three files you can drop on any static host.
 - **Typed tagline** that cycles through as many phrases as you like, with a
   blinking cursor and smart backspacing
 - **Animated backdrop** — an iOS-style colour mesh with drifting bokeh
+- **A butterfly** that flies in once and perches on the last letter of your
+  name, with a note behind it explaining why it is there
 - **Spinning gradient ring** around your avatar
 - **Staggered entrance** animation for every element
 - **Cursor-following spotlight** and a sheen sweep on each link
@@ -101,6 +103,57 @@ accent colours darkened for the light theme — raw cyan on a white card is
 about 1.9:1, well under any legibility bar. Both ends clear 4.5:1 in both
 themes at every point of the sweep, and they're derived with `color-mix`, so
 changing `accentFrom` / `accentTo` still flows through.
+
+### The butterfly
+
+A monarch flies in from off-screen once, a second after the page settles, and
+lands on the ascender of your name's last letter. Clicking it opens a note.
+Both are off by default; they appear when `profile` carries them:
+
+```js
+profile: {
+  name: "Kiarash Soleimanzadeh",
+  butterfly: true,
+  butterflyNote: {
+    title: "Why a butterfly?",
+    text: "...",
+  },
+},
+```
+
+Set `butterfly: false` to drop it entirely. Keep `butterfly: true` but omit
+`butterflyNote` and you get the butterfly with nothing behind it — it then
+renders as an `aria-hidden` decoration rather than a button, which is the
+honest markup for something a reader cannot act on.
+
+Three things in it are less obvious than they look:
+
+**Where it lands.** The perch comes from a `Range` over the name's last
+character, and the top of the ink from the font's own metrics
+(`actualBoundingBoxAscent`) rather than from the box — the box carries the
+font's leading, which would park the butterfly in mid-air above the letter.
+The feet go at 24% across the glyph, which is the stem of an `h`, not the
+arch.
+
+**`PERCH`.** The drawing lands with its feet on the ink, which is right on a
+large name and wrong on a small one: at `PERCH: 0` the body covered the
+final `h` outright and the name read *Soleimanzaden*. `PERCH` lifts it by a
+share of its own height so only the feet overlap. `checks.js` measures this
+in pixels — it hides the butterfly, hides the name, and diffs the two to find
+which pixels are ink, then counts how many the butterfly takes. Perched it
+covers about 1%; at `PERCH: 0` it covers 11%, and the check fails above 5%.
+
+**The flight path.** A cubic Bézier sampled at 90 steps, with the rotation at
+each step taken from the heading between its neighbours, easing to a fixed
+tilt over the last fifth. It's one Web Animations keyframe list, so the
+browser runs it off the main thread; nothing drives it per frame.
+
+With `prefers-reduced-motion` it skips the flight and is simply already
+there. A `ResizeObserver` re-perches it when the card reflows.
+
+The drawing, the flight and the note are ported from
+[KiarashS/personal-academic-blog](https://github.com/KiarashS/personal-academic-blog),
+where the same butterfly sits on the site's title.
 
 ### The typed tagline
 
@@ -607,7 +660,18 @@ The contrast check measures **rendered pixels**, not computed CSS: the rows
 are translucent over a wash, so the number that matters is the colour painted
 behind the glyphs. It hides the ink, screenshots, and samples where the text
 was — decorative glyphs (`aria-hidden`) are left out, since a contrast floor
-is about text people have to read.
+is about text people have to read. It kills each element's transition before
+hiding the ink: anything that fades its colour is still half-painted 0ms
+later, and the sample then reads a half-faded glyph as the background. That
+is how the source line once measured 1.24:1 against a background that is in
+fact dark.
+
+The animated pieces are checked by what they end up doing, not by whether the
+code is present — the interest walk lights every chip and then stops, the
+theme wipe actually runs on `::view-transition-new(root)`, the butterfly
+flies in, lands, and covers under 5% of its letter's ink. Each of those
+checks was confirmed to **fail** when the thing it guards was broken on
+purpose; a check that has never failed is a check you don't know works.
 
 ```bash
 npm i -D playwright pngjs && npx playwright install chromium
