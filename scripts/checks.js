@@ -295,55 +295,106 @@ const contrast = (a, b) => {
       ? ok('butterfly flew in and landed')
       : bad(`butterfly state: flew=${flew}, resting=${landed} (now "${await state()}")`);
 
-    /* How much of the name's ink does it cover? Crop to the last letter,
-       then compare three renders: the letter alone, the bare background,
-       and the letter with the butterfly over it. The first two give the
-       pixels that are ink; the third says how many of those it took. */
+    /* How much of the name's ink does it cover? Compare three renders of the
+       whole name: the name as it is, the name with the butterfly hidden, and
+       the bare background. The last two give the pixels that are ink; the
+       first says how many of those the butterfly took.
+
+       The crop is the whole name, not the letter it sits on. It perches
+       mid-name now — on the "h" that ends "Kiarash" — so the letter it could
+       spoil is as likely to be the "S" beside it as the one under its feet. */
     if (PNG && landed) {
-      const crop = await page.evaluate(() => {
-        const name = document.querySelector('.name');
-        const walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, null, false);
-        let last = null;
-        while (walker.nextNode()) last = walker.currentNode;
-        const text = last.data.replace(/\s+$/, '');
-        const range = document.createRange();
-        range.setStart(last, text.length - 1);
-        range.setEnd(last, text.length);
-        const r = range.getBoundingClientRect();
+      /* On its own page, in dark. The glow around the wings reads against a
+         pale background and hides against a dark one, so dark is the worse
+         of the two themes here — measure that one and the threshold does not
+         depend on which scheme the suite happens to run in. */
+      const dark = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'dark' });
+      await dark.goto(PAGE);
+      await dark.waitForSelector('.butterfly');
+      for (let t = 0; t < 70; t++) {
+        if (await dark.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await dark.waitForTimeout(100);
+      }
+      await dark.waitForTimeout(300);
+      const crop = await dark.evaluate(() => {
+        const r = document.querySelector('.name').getBoundingClientRect();
         return { x: Math.floor(r.left), y: Math.floor(r.top),
                  width: Math.ceil(r.width), height: Math.ceil(r.height) };
       });
-      /* Three renders of the same crop, each one hiding a little more. The
-         styles are additive and the page is reloaded afterwards. */
-      const withBug = PNG.sync.read(await page.screenshot({ clip: crop }));
-      await page.addStyleTag({ content: '.butterfly{display:none!important}' });
-      const bare = PNG.sync.read(await page.screenshot({ clip: crop }));
-      await page.addStyleTag({ content: '.name{visibility:hidden!important}' });
-      const blank = PNG.sync.read(await page.screenshot({ clip: crop }));
+      /* Freeze the page, then step the butterfly through its own cycle.
+
+         Both halves of that matter. The glow around its wings pulses and the
+         wings breathe while it rests, so one frame is luck: the same build
+         read 0.58% on one run and 0.86% on the next. But simply waiting
+         between frames is worse than useless — the name's accent gradient
+         sweeps too, so a "bare" shot taken a second later disagrees with the
+         frames everywhere the gradient moved, and the whole accent span
+         counts as covered. That read 24%.
+
+         Pausing every animation first fixes both: the gradient holds still
+         while the butterfly's own animations are stepped by hand. */
+      await dark.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+      const frames = [];
+      for (let k = 0; k < 5; k++) {
+        await dark.evaluate((frac) => {
+          const bug = document.querySelector('.butterfly');
+          bug.getAnimations({ subtree: true }).forEach((a) => {
+            const d = a.effect && a.effect.getTiming().duration;
+            if (typeof d === 'number' && d > 0) a.currentTime = d * frac;
+          });
+        }, k / 5);
+        frames.push(PNG.sync.read(await dark.screenshot({ clip: crop })));
+      }
+      await dark.addStyleTag({ content: '.butterfly{display:none!important}' });
+      const bare = PNG.sync.read(await dark.screenshot({ clip: crop }));
+      await dark.addStyleTag({ content: '.name{visibility:hidden!important}' });
+      const blank = PNG.sync.read(await dark.screenshot({ clip: crop }));
+      await dark.close();
 
       const differs = (a, b, i) =>
         Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1]) +
         Math.abs(a.data[i + 2] - b.data[i + 2]) > 24;
-      let ink = 0, taken = 0;
+      let ink = 0;
+      const taken = frames.map(() => 0);
       for (let i = 0; i < bare.data.length; i += 4) {
         if (!differs(bare, blank, i)) continue;   // not a glyph pixel
         ink++;
-        if (differs(withBug, bare, i)) taken++;
+        frames.forEach((f, k) => { if (differs(f, bare, i)) taken[k]++; });
       }
-      const pct = ink ? (100 * taken / ink) : 0;
-      /* Its feet are meant to touch the top of the stem, so a little is
-         right and none at all would mean it is floating. The threshold is
-         measured, not guessed: perched it covers ~1%, and at PERCH 0 — the
-         state where the name read "Soleimanzaden" — it covers ~11%. A tenth
-         of a letter's ink is enough to destroy it, because what it takes is
-         the top of the stem and the arch, which is all that separates an
-         "h" from an "n". 5% sits between the two with room either side. */
-      ink > 50 && pct < 5
-        ? ok(`butterfly perches on the last letter, covering ${pct.toFixed(1)}% of its ink`)
-        : bad(ink <= 50 ? `could not find the last letter's ink (${ink}px)`
-                        : `butterfly covers ${pct.toFixed(1)}% of the last letter — it is sitting on the glyph, not on top of it`);
-      await page.reload();
-      await page.waitForTimeout(5200);
+      const pct = ink ? (100 * Math.max(...taken) / ink) : 0;
+      /* The threshold is measured, not guessed, and it sits between two
+         measured values rather than at a round number. Perched, the name's
+         ink is 2.3% covered in dark at the worst pose — the glow's halo
+         grazing the tops of the letters, not a wing over a glyph; all five
+         poses leave the name fully legible. Lower the perch and it climbs:
+         4.6% at PERCH 0.12, where the body starts to eat the "h", and 7.5%
+         at PERCH 0, the state where the name read "Soleimanzaden". 3.5%
+         sits between the last legible reading and the first spoiled one. */
+      ink > 500 && pct < 3.5
+        ? ok(`butterfly clears the name, covering ${pct.toFixed(2)}% of its ink`)
+        : bad(ink <= 500 ? `could not find the name's ink (${ink}px)`
+                         : `butterfly covers ${pct.toFixed(2)}% of the name — it is sitting on the letters, not above them`);
+    }
+
+    /* The right letter. Nothing above would notice if it landed somewhere
+       else along the name — covering no ink is just as true at the far end
+       — and dropping the accent-span lookup from target() really does slip
+       through every other check here. Its feet belong on the "h" that ends
+       the highlighted first name. */
+    if (landed) {
+      const where = await page.evaluate(() => {
+        const span = document.querySelector('.name .name__accent');
+        if (!span) return null;
+        const a = span.getBoundingClientRect();
+        const b = document.querySelector('.butterfly').getBoundingClientRect();
+        const feet = b.left + b.width / 2;        // FEET.x is 0.5
+        return { into: (feet - a.left) / a.width, text: span.textContent };
+      });
+      !where
+        ? ok('no accent span in the name, so nothing to perch on — skipped')
+        : (where.into > 0.8 && where.into < 1.02)
+          ? ok(`butterfly perches on the last letter of "${where.text}"`)
+          : bad(`butterfly sits ${(100 * where.into).toFixed(0)}% along "${where.text}", not on its last letter`);
     }
 
     /* The note. A click opens it, a second click closes it, Escape closes

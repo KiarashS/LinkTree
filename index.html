@@ -617,7 +617,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   /* Sized against the name's own type scale, so it sits on the letter at
      the same proportion on a phone and on a desktop. */
   font-size: clamp(23px, 5.2vw, 29px);
-  width: 0.72em;
+  /* Wider than the name's cap height, so it reads as a monarch rather than
+     a speck. It can afford to be: PERCH lifts it by a share of its own
+     height, so a bigger drawing sits higher and clears the letters instead
+     of crowding them — measured, the name's ink stays under 0.6% covered
+     from 0.72em right up to 1.40em. */
+  width: 1.20em;
   aspect-ratio: 1;
   padding: 0;
   border: 0;
@@ -2422,14 +2427,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         });
       }
 
-      /* The top of the name's last letter: the ascender of the "h" in
-         "Soleimanzadeh". The letter's box comes from a range over it, and the
+      /* The top of the "h" that ends the first name — the last letter of the
+         accent span, falling back to the end of the whole name when nothing
+         is highlighted. The letter's box comes from a range over it, and the
          ink's top from the font's own measurements — the box includes the
          font's leading, which would park the butterfly in mid-air above the
          letter. The stem sits in the first part of an "h", so the feet go
          there and not over the arch. */
       function target() {
-        var walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT, null, false);
+        var on = name.querySelector('.name__accent') || name;
+        var walker = document.createTreeWalker(on, NodeFilter.SHOW_TEXT, null, false);
         var last = null;
         while (walker.nextNode()) last = walker.currentNode;
         var text = last ? last.data.replace(/\s+$/, '') : '';

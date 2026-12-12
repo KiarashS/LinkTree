@@ -15,7 +15,7 @@ dependencies, no tracking — just three files you can drop on any static host.
   blinking cursor and smart backspacing
 - **Animated backdrop** — an iOS-style colour mesh with drifting bokeh
 - **A butterfly** that flies in once and perches on the last letter of your
-  name, with a note behind it explaining why it is there
+  highlighted first name, with a note behind it explaining why it is there
 - **Spinning gradient ring** around your avatar
 - **Staggered entrance** animation for every element
 - **Cursor-following spotlight** and a sheen sweep on each link
@@ -107,7 +107,9 @@ changing `accentFrom` / `accentTo` still flows through.
 ### The butterfly
 
 A monarch flies in from off-screen once, a second after the page settles, and
-lands on the ascender of your name's last letter. Clicking it opens a note.
+lands on the ascender of the last letter of `nameHighlight` — the `h` that
+ends *Kiarash*. With no highlight set it falls back to the end of the whole
+name. Clicking it opens a note.
 Both are off by default; they appear when `profile` carries them:
 
 ```js
@@ -128,8 +130,8 @@ honest markup for something a reader cannot act on.
 
 Three things in it are less obvious than they look:
 
-**Where it lands.** The perch comes from a `Range` over the name's last
-character, and the top of the ink from the font's own metrics
+**Where it lands.** The perch comes from a `Range` over the accent span's
+last character, and the top of the ink from the font's own metrics
 (`actualBoundingBoxAscent`) rather than from the box — the box carries the
 font's leading, which would park the butterfly in mid-air above the letter.
 The feet go at 24% across the glyph, which is the stem of an `h`, not the
@@ -137,11 +139,40 @@ arch.
 
 **`PERCH`.** The drawing lands with its feet on the ink, which is right on a
 large name and wrong on a small one: at `PERCH: 0` the body covered the
-final `h` outright and the name read *Soleimanzaden*. `PERCH` lifts it by a
-share of its own height so only the feet overlap. `checks.js` measures this
-in pixels — it hides the butterfly, hides the name, and diffs the two to find
-which pixels are ink, then counts how many the butterfly takes. Perched it
-covers about 1%; at `PERCH: 0` it covers 11%, and the check fails above 5%.
+letter outright and the name once read *Soleimanzaden*. `PERCH` lifts it by
+a share of its own height so only the feet overlap.
+
+That share is what lets the butterfly be large. A bigger drawing lifts
+proportionally higher, so size costs little in legibility: measured across
+the whole name, the ink stays under 0.6% covered from `0.72em` right up to
+`1.40em`. The default `width` is `1.20em` — wider than the name's cap
+height, so it reads as a monarch rather than a speck. Turn it up and the
+only real limit is the avatar above it.
+
+`checks.js` measures the coverage in pixels — it hides the butterfly, hides
+the name, and diffs the two to find which pixels are ink, then counts how
+many the butterfly takes. Three details in that are there because the
+simpler versions were wrong:
+
+- It crops the **whole name**, not the letter under its feet. Perched
+  mid-name, the letter it could spoil is as likely to be the `S` beside it.
+- It runs in **dark**, the worse of the two themes, because the glow around
+  the wings hides against a pale background and tells against a dark one.
+- It **pauses every animation** and steps the butterfly through its own
+  cycle by hand, taking the worst pose. One frame is luck — the same build
+  read 0.58% and then 0.86%. But waiting between frames is worse: the name's
+  accent gradient sweeps too, so a reference shot taken a second later
+  disagrees everywhere the gradient moved, and the whole accent span counts
+  as covered. That read 24%.
+
+Perched it covers 2.3% — the glow's halo on the letter tops, with the name
+fully legible in every pose. At `PERCH: 0.12` it is 4.6% and the body starts
+to eat the `h`; at `PERCH: 0`, 7.5%. The check fails above 3.5%, which sits
+between the last legible reading and the first spoiled one.
+
+A second check asks that it landed on the *right* letter, since covering no
+ink is just as true at the far end of the name — dropping the accent-span
+lookup slipped past every other check here.
 
 **The flight path.** A cubic Bézier sampled at 90 steps, with the rotation at
 each step taken from the heading between its neighbours, easing to a fixed
@@ -669,7 +700,8 @@ fact dark.
 The animated pieces are checked by what they end up doing, not by whether the
 code is present — the interest walk lights every chip and then stops, the
 theme wipe actually runs on `::view-transition-new(root)`, the butterfly
-flies in, lands, and covers under 5% of its letter's ink. Each of those
+flies in, lands on the right letter, and covers under 3.5% of the name's
+ink at the worst pose in its rest cycle. Each of those
 checks was confirmed to **fail** when the thing it guards was broken on
 purpose; a check that has never failed is a check you don't know works.
 
