@@ -634,9 +634,41 @@ const contrast = (a, b) => {
 
     /* The whole reason it sits in the flow. Over the butterfly it hid 84% of
        the avatar; below the name as an overlay it buried the tagline. */
-    shown.position === 'static' && shown.covers.length === 0
+    /* Any in-flow position will do — it is relative so that the close button
+       has a containing block — but it must not be taken out of the flow, and
+       it must cover nothing. */
+    shown.position !== 'absolute' && shown.position !== 'fixed' && shown.covers.length === 0
       ? ok('the intro pushes the page down instead of covering any of it')
       : bad(`intro is ${shown.position} and covers: ${shown.covers.join(', ') || 'nothing'}`);
+
+    /* The close button has to be on the note. It is absolutely positioned,
+       and the intro used to make the note static — which is not a containing
+       block, so the button escaped to #card and sat 214px above the note, in
+       the card's top-right corner. Clicking it still worked, which is why
+       the check below never noticed: a selector click finds it anywhere. */
+    const btn = await first.evaluate(() => {
+      const n = document.querySelector('.butterfly-note');
+      const c = n.querySelector('.butterfly-note__close');
+      const t = n.querySelector('.butterfly-note__title');
+      const bx = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; };
+      const nb = bx(n), cb = bx(c);
+      /* The title's own box carries the padding reserved for this button, so
+         they are meant to overlap. What must not touch is the lettering. */
+      const rng = document.createRange();
+      rng.selectNodeContents(t);
+      const tb = (([l, tp, r, bm]) => [l, tp, r, bm])(
+        (() => { const q = rng.getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; })());
+      const overlap = Math.max(0, Math.min(cb[2], tb[2]) - Math.max(cb[0], tb[0])) > 1 &&
+                      Math.max(0, Math.min(cb[3], tb[3]) - Math.max(cb[1], tb[1])) > 1;
+      return { shown: getComputedStyle(c).display !== 'none' && getComputedStyle(c).visibility === 'visible',
+               inside: cb[0] >= nb[0] && cb[1] >= nb[1] && cb[2] <= nb[2] && cb[3] <= nb[3],
+               parent: c.offsetParent ? (c.offsetParent.className || c.offsetParent.id) : 'none',
+               fromTop: Math.round(cb[1] - nb[1]), fromRight: Math.round(nb[2] - cb[2]),
+               onTitle: overlap, size: Math.round(cb[2] - cb[0]) };
+    });
+    btn.shown && btn.inside && !btn.onTitle && btn.size >= 24
+      ? ok(`its close button sits on the note (${btn.fromRight}px in, ${btn.fromTop}px down, ${btn.size}px)`)
+      : bad(`close button: shown=${btn.shown}, inside the note=${btn.inside} (offsetParent ${btn.parent}), over the title=${btn.onTitle}, ${btn.size}px`);
 
     /* It has no timer, so it needs a way out that is not "tap anywhere" —
        that would lose it for most visitors before they read a line. */

@@ -809,7 +809,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    No arrow, because in the flow it is nowhere near the butterfly to point
    at, and no automatic dismissal — it waits to be closed. */
 .butterfly-note[data-intro] {
-  position: static;
+  /* relative, not static: it lays out identically in the flow, but a static
+     element is not a containing block, so the absolutely positioned close
+     button escaped to #card and sat 214px above the note at the card's top
+     right corner. It is only ever shown in this state, so it was never once
+     placed correctly. The inline left/top that placeNote leaves on the note
+     are cleared when the intro opens, since under relative they would offset
+     it instead of being the popover coordinates they were written as. */
+  position: relative;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
@@ -2811,6 +2818,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         if (!popover || introOpen || introDone) return;
         introOpen = true;
         introDone = true;
+        /* placeNote has already written popover coordinates here. In the
+           flow they are not coordinates, they are a displacement. */
+        popover.style.left = '';
+        popover.style.top = '';
         popover.setAttribute('data-intro', '');
         measure();
         if (!still) {

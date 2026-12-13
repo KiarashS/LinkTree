@@ -261,7 +261,12 @@ and the popover was not.
   on a 360px-tall-viewport phone.
 - **It waits to be closed**, rather than vanishing on a timer — and it has a
   close button rather than dying to any stray tap, which would lose it for
-  most visitors before they read a line. Closing collapses the space back
+  most visitors before they read a line. The intro is `position: relative`
+  for that button's sake: it lays out the same as `static` in the flow, but
+  `static` is not a containing block, so the absolutely positioned button
+  escaped to `#card` and sat 214px above the note in the card's corner. A
+  check asserts it is *inside* the note, because clicking it worked
+  perfectly from there. Closing collapses the space back
   gradually, so the links do not jump up under a finger already moving
   towards one.
 - **Closing it is final for that reading.** Nothing is remembered, so a
