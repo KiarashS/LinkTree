@@ -2750,26 +2750,27 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       }
 
       /* ---- the intro ----
-         Shown once per visitor, when the butterfly lands. The butterfly is
-         30px with no affordance; without this almost nobody discovers that
-         there is anything behind it. Once seen, never again — a returning
-         visitor just gets the butterfly. */
-      var SEEN = 'linktree-butterfly-seen';
-      var introOpen = false;
+         The note shows itself every visit, when the butterfly lands. The
+         butterfly is 30px with no affordance; without this almost nobody
+         discovers there is anything behind it. It was once-per-visitor via
+         localStorage, which meant a returning reader never saw it again —
+         and this note is the reason the butterfly is here at all, so it
+         earns the space each time. Closing it is per-visit and deliberate:
+         nothing is remembered, so a reload brings it back. */
+      var introOpen = false;   // it is on screen right now
+      var introDone = false;   // it has had its turn this reading
 
-      function seen() {
-        try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return true; }
-      }
-      function markSeen() {
-        try { localStorage.setItem(SEEN, '1'); } catch (e) {}
-      }
-
+      /* `introDone` is not belt-and-braces. Closing the intro collapses it
+         out of the flow, which resizes the card, which is what the observer
+         below watches — so `rest()` runs again, and without this it would
+         show the intro a second time. The attributes are then torn off by
+         the close that is still finishing, leaving the note invisible with
+         the flag saying it is up: the butterfly's next click closes an intro
+         nobody can see instead of opening the note. */
       function showIntro() {
-        if (!popover || introOpen || seen()) return;
+        if (!popover || introOpen || introDone) return;
         introOpen = true;
-        markSeen();                       // before it is read, not after: a
-                                          // visitor who leaves mid-read has
-                                          // still been shown it.
+        introDone = true;
         popover.setAttribute('data-intro', '');
         bug.setAttribute('aria-expanded', 'true');
       }
@@ -2780,7 +2781,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       function closeIntro() {
         if (!introOpen) return;
         introOpen = false;
+        /* Both the animation and the fallback timer below call this, so it
+           has to be the first one only: a reader who clicks the butterfly
+           inside that window has the note open, and a second run would tell
+           the screen reader it is shut. */
+        var torn = false;
         var done = function () {
+          if (torn) return;
+          torn = true;
           popover.removeAttribute('data-closing');
           popover.removeAttribute('data-intro');
           popover.removeEventListener('animationend', done);
@@ -2791,8 +2799,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         if (still) { done(); return; }
         popover.addEventListener('animationend', done);
         popover.setAttribute('data-closing', '');
-        setTimeout(function () { if (!introOpen) done(); }, 700);   // if the
-                                          // animation never fires
+        setTimeout(done, 700);            // if the animation never fires
       }
 
       /* A reader who asks for less motion finds it already resting. */

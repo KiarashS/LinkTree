@@ -213,10 +213,11 @@ Hover is gated behind `(hover: hover) and (pointer: fine)`. On a touch screen
 the hover state sticks after a tap, which would leave a phone with a
 butterfly beating its wings at nobody.
 
-**It introduces itself, once.** A 30px butterfly with no affordance is
-undiscoverable — almost nobody learns the note is there. So on a visitor's
-first look, as it lands, the note opens by itself. `localStorage` remembers
-it; a returning visitor just gets the butterfly.
+**It introduces itself.** A 30px butterfly with no affordance is
+undiscoverable — almost nobody learns the note is there. So as it lands, the
+note opens by itself, on every visit. It was once-per-visitor via
+`localStorage`, which meant the note the butterfly exists for was never seen
+again by anyone coming back; nothing is stored now.
 
 Three things make that worth having rather than annoying:
 
@@ -231,8 +232,17 @@ Three things make that worth having rather than annoying:
   most visitors before they read a line. Closing collapses the space back
   gradually, so the links do not jump up under a finger already moving
   towards one.
-- **It never comes back.** The flag is set when the note is *shown*, not when
-  it is read: a visitor who leaves mid-sentence has still been shown it.
+- **Closing it is final for that reading.** Nothing is remembered, so a
+  reload brings it back, but within one visit it goes away and stays away.
+  That is less obvious than it sounds: collapsing the intro resizes the card,
+  which is what the observer keeping the butterfly on its letter watches, so
+  the path that shows the intro runs again. `introDone` stops it. Without
+  that guard the DOM still *looks* right — the close finishing strips the
+  attributes back off — and all that is left is a flag saying the intro is
+  up, so the butterfly's next click closes something invisible instead of
+  opening the note. The close's fallback timer is guarded for the same
+  reason: it used to be able to fire after a reader had reopened the note and
+  tell a screen reader it was shut.
 
 This is why the hover rule is `:has()` and not `+`. The note used to be the
 butterfly's next sibling, which is what the adjacent combinator needs; the

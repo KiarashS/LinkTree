@@ -401,13 +401,26 @@ const contrast = (a, b) => {
        rule, and the intro below moves the note out from beside the butterfly,
        so it is now :has(). Nothing else here would notice if that rewrite had
        silently stopped matching — the click path would carry on working. */
-    await page.evaluate(() => { try { localStorage.setItem('linktree-butterfly-seen', '1'); } catch (e) {} });
+    /* The note introduces itself on every load, so the popover it becomes
+       afterwards is only reachable once the intro is out of the way. Every
+       check below this point is about that second life. */
+    const dismissIntro = async (target) => {
+      await target.waitForSelector('.butterfly');
+      for (let t = 0; t < 80; t++) {
+        if (await target.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await target.waitForTimeout(100);
+      }
+      await target.waitForTimeout(400);
+      if (await target.$eval('.butterfly-note', (n) => n.hasAttribute('data-intro'))) {
+        await target.click('.butterfly-note__close');
+        await target.waitForTimeout(800);
+      }
+      await target.mouse.move(5, 5);
+      await target.waitForTimeout(250);
+    };
+
     await page.reload();
-    await page.waitForSelector('.butterfly');
-    for (let t = 0; t < 70; t++) {
-      if (await page.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
-      await page.waitForTimeout(100);
-    }
+    await dismissIntro(page);
     const noteVisible = () => page.$eval('.butterfly-note', (n) => getComputedStyle(n).visibility);
     await page.hover('.butterfly');
     await page.waitForTimeout(320);
@@ -487,14 +500,20 @@ const contrast = (a, b) => {
     for (const width of [390, 900]) {
       const p2 = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: 'dark' });
       await p2.goto(PAGE);
-      await p2.evaluate(() => { try { localStorage.setItem('linktree-butterfly-seen', '1'); } catch (e) {} });
-      await p2.reload();
       await p2.waitForSelector('.butterfly');
       for (let t = 0; t < 80; t++) {
         if (await p2.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
         await p2.waitForTimeout(100);
       }
       await p2.waitForTimeout(250);
+      /* The intro sits below the name and the crop stops at the name, so it
+         does not reach this measurement — but it does change the card's
+         height, so take it out rather than rely on that staying true. */
+      await p2.evaluate(() => {
+        const n = document.querySelector('.butterfly-note');
+        if (n) { n.removeAttribute('data-intro'); n.style.display = 'none'; }
+      });
+      await p2.waitForTimeout(150);
       await p2.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
       const crop = await p2.evaluate(() => {
         const bb = document.querySelector('.butterfly').getBoundingClientRect();
@@ -536,15 +555,14 @@ const contrast = (a, b) => {
   }
 
   /* The intro. A 30px butterfly with no affordance is undiscoverable, so the
-     note shows itself once, on a visitor's first look. The three things that
-     make it worth having rather than annoying: it hides nothing, it never
-     comes back, and it waits to be closed rather than vanishing. */
+     note shows itself as the butterfly lands, every visit. The three things
+     that make it worth having rather than annoying: it hides nothing, it
+     waits to be closed rather than vanishing, and closing it is final for
+     that reading. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1200 } });
     const first = await ctx.newPage();
     await first.goto(PAGE);
-    await first.evaluate(() => { try { localStorage.removeItem('linktree-butterfly-seen'); } catch (e) {} });
-    await first.reload();
     await first.waitForSelector('.butterfly');
     for (let t = 0; t < 80; t++) {
       if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
@@ -571,7 +589,7 @@ const contrast = (a, b) => {
 
     const shown = await state();
     shown.intro && shown.visible
-      ? ok("the note introduces itself on a visitor's first look")
+      ? ok('the note introduces itself when the butterfly lands')
       : bad(`intro did not show: data-intro=${shown.intro}, visible=${shown.visible}`);
 
     /* The whole reason it sits in the flow. Over the butterfly it hid 84% of
@@ -589,7 +607,54 @@ const contrast = (a, b) => {
       ? ok('its close button dismisses it and hands the note back to the popover')
       : bad(`after closing: data-intro=${closed.intro}, visible=${closed.visible}, ${closed.position}`);
 
-    /* Once, not every visit. */
+    /* And the butterfly still works afterwards. This is not a formality: the
+       collapse resizes the card, the observer that keeps the butterfly on its
+       letter fires, and that path shows the intro. The DOM looks right either
+       way, because the close finishing strips the attributes back off — what
+       is left is a flag saying the intro is up, so the next click closes
+       something invisible instead of opening the note. Only a click after a
+       close can see it. */
+    await first.mouse.move(5, 5);
+    await first.waitForTimeout(200);
+    await first.click('.butterfly');
+    await first.waitForTimeout(300);
+    const after = await first.evaluate(() => ({
+      open: document.querySelector('.butterfly-note').hasAttribute('data-open'),
+      expanded: document.querySelector('.butterfly').getAttribute('aria-expanded'),
+    }));
+    after.open && after.expanded === 'true'
+      ? ok('closing the intro leaves the butterfly working, not stuck')
+      : bad(`after closing, a click gave open=${after.open}, aria-expanded=${after.expanded}`);
+    await first.click('.butterfly');
+    await first.waitForTimeout(250);
+
+    /* A click inside the window the close is still running in. The close has
+       a fallback timer in case its animation never fires, and that timer used
+       to tell a screen reader the note was shut — while it was open, because
+       the reader had just opened it. */
+    await first.reload();
+    await first.waitForSelector('.butterfly');
+    for (let t = 0; t < 80; t++) {
+      if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await first.waitForTimeout(100);
+    }
+    await first.waitForTimeout(700);
+    await first.click('.butterfly-note__close');
+    await first.waitForTimeout(450);
+    await first.click('.butterfly');
+    await first.waitForTimeout(600);         // outlast the 700ms fallback
+    const mid = await first.evaluate(() => ({
+      open: document.querySelector('.butterfly-note').hasAttribute('data-open'),
+      expanded: document.querySelector('.butterfly').getAttribute('aria-expanded'),
+    }));
+    mid.open && mid.expanded === 'true'
+      ? ok('a click while the intro is still closing opens the note and keeps it open')
+      : bad(`clicked mid-close: open=${mid.open}, aria-expanded=${mid.expanded}`);
+
+    /* Every visit, not once. Dismissing it is for this reading only —
+       nothing is remembered, so a reload brings it back. It used to be
+       stored in localStorage and shown a single time ever, which meant the
+       note the butterfly exists for went unseen by everyone returning. */
     await first.reload();
     await first.waitForSelector('.butterfly');
     for (let t = 0; t < 80; t++) {
@@ -598,9 +663,9 @@ const contrast = (a, b) => {
     }
     await first.waitForTimeout(700);
     const again = await state();
-    !again.intro && !again.visible
-      ? ok('a returning visitor just gets the butterfly, not the note again')
-      : bad(`intro came back on a second visit: data-intro=${again.intro}`);
+    again.intro && again.visible && again.covers.length === 0
+      ? ok('it comes back on the next visit — closing it is for that reading only')
+      : bad(`intro did not return: data-intro=${again.intro}, visible=${again.visible}`);
     await ctx.close();
   }
 
