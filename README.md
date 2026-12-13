@@ -137,10 +137,20 @@ font's leading, which would park the butterfly in mid-air above the letter.
 The feet go at 24% across the glyph, which is the stem of an `h`, not the
 arch.
 
-**`PERCH`.** The drawing lands with its feet on the ink, which is right on a
-large name and wrong on a small one: at `PERCH: 0` the body covered the
-letter outright and the name once read *Soleimanzaden*. `PERCH` lifts it by
-a share of its own height so only the feet overlap.
+**`--bf-perch`.** The drawing lands with its feet on the ink, which is right
+on a large name and wrong on a small one: at `0` the body covered the letter
+outright and the name once read *Soleimanzaden*. The perch lifts it by a
+share of its own height so only a wing tip overlaps. It is a CSS custom
+property, read by the script, so the breakpoint lives with every other
+breakpoint rather than as a number in JavaScript.
+
+It **drops to `0.13` below 560px**, because the same share eats more of a
+17px letter than of a 22px one. The box numbers hide this completely — the
+boxes overlap by about the same amount at every width — because the
+butterfly's lowest ink is a hindwing tip inside a box that is mostly empty.
+Measured on rendered pixels instead, the drawing met the letter by 2px on a
+desktop and only 1px on a phone, which is what reads as hovering a hair
+above it. With the override it is 5px.
 
 That share is what lets the butterfly be large. A bigger drawing lifts
 proportionally higher, so size costs little in legibility: measured across
@@ -202,6 +212,33 @@ two speeds, 0.5s for hover and 0.16s for a click, and they are gone.
 Hover is gated behind `(hover: hover) and (pointer: fine)`. On a touch screen
 the hover state sticks after a tap, which would leave a phone with a
 butterfly beating its wings at nobody.
+
+**It introduces itself, once.** A 30px butterfly with no affordance is
+undiscoverable — almost nobody learns the note is there. So on a visitor's
+first look, as it lands, the note opens by itself. `localStorage` remembers
+it; a returning visitor just gets the butterfly.
+
+Three things make that worth having rather than annoying:
+
+- **It hides nothing.** The intro sits in the page's *flow*, under the name,
+  and pushes the rest down. Both overlay positions were measured and both
+  were bad: over the butterfly it covers **84% of the avatar**, and below the
+  name as an overlay it buries **100% of the tagline** and 61% of the handle.
+  Pushing costs about 155px, which still leaves the first link above the fold
+  on a 360px-tall-viewport phone.
+- **It waits to be closed**, rather than vanishing on a timer — and it has a
+  close button rather than dying to any stray tap, which would lose it for
+  most visitors before they read a line. Closing collapses the space back
+  gradually, so the links do not jump up under a finger already moving
+  towards one.
+- **It never comes back.** The flag is set when the note is *shown*, not when
+  it is read: a visitor who leaves mid-sentence has still been shown it.
+
+This is why the hover rule is `:has()` and not `+`. The note used to be the
+butterfly's next sibling, which is what the adjacent combinator needs; the
+intro puts it in the flow under the name, nowhere near the butterfly in the
+DOM. Asking the card whether its butterfly is hovered works wherever the note
+lives.
 
 With `prefers-reduced-motion` it skips the flight, is simply already there,
 and does not react to hover or clicks. Those two rules are named explicitly
@@ -319,8 +356,8 @@ or as few addresses as you like — a single one works fine.
 interests: {
   heading: "My Free Time",
   items: [
-    { label: "Tennis", icon: "tennis" },
-    { label: "Walking", icon: "hiking" },
+    { label: "Swimming", icon: "swimming" },
+    { label: "Collecting Watches", icon: "watch" },
   ],
 }
 ```

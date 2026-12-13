@@ -621,11 +621,22 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
      the same proportion on a phone and on a desktop. */
   font-size: clamp(23px, 5.2vw, 29px);
   /* Wider than the name's cap height, so it reads as a monarch rather than
-     a speck. It can afford to be: PERCH lifts it by a share of its own
+     a speck. It can afford to be: the perch lifts it by a share of its own
      height, so a bigger drawing sits higher and clears the letters instead
      of crowding them — measured, the name's ink stays under 0.6% covered
      from 0.72em right up to 1.40em. */
   width: 1.20em;
+  /* How far above the letter's ink its feet sit, as a share of its own
+     height. The script reads this, so the breakpoint lives here with every
+     other breakpoint rather than as a number in JavaScript.
+
+     Its lowest ink is a hindwing tip, not its feet, so what touches the
+     letter is a wing while the body stays clear — about 2px of overlap on a
+     desktop and 1px on a phone, where the letter is 17px rather than 22px
+     and the same lift eats proportionally more of it. Hence a smaller lift
+     on narrow screens: the drawing settles onto the letter instead of
+     hovering a hair above it. */
+  --bf-perch: 0.24;
   aspect-ratio: 1;
   padding: 0;
   border: 0;
@@ -648,6 +659,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    24px a pointer target wants and far under a fingertip, so the hit area
    reaches 10px past it on every side. Invisible, and it cannot cover the
    letters because it takes no paint. */
+@media (max-width: 560px) { .butterfly { --bf-perch: 0.13; } }
+
 .butterfly::after {
   content: "";
   position: absolute;
@@ -776,6 +789,49 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   pointer-events: none;
   transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s linear .16s;
 }
+/* The intro. Shown once, on a visitor's first look, because a 30px butterfly
+   with no affordance is otherwise undiscoverable — nobody learns the note is
+   there. It sits in the flow under the name and pushes the page down rather
+   than covering it: over the butterfly it hid 84% of the avatar, and below
+   the name as an overlay it buried the whole tagline. Pushing costs about
+   155px, which still leaves the first link above the fold on a phone.
+
+   No arrow, because in the flow it is nowhere near the butterfly to point
+   at, and no automatic dismissal — it waits to be closed. */
+.butterfly-note[data-intro] {
+  position: static;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  width: auto;
+  max-width: 100%;
+  margin: 14px auto 2px;
+  text-align: left;
+  animation: bf-note-in .6s var(--ease) both;
+}
+.butterfly-note[data-intro]::after { display: none; }
+@keyframes bf-note-in {
+  from { opacity: 0; transform: translateY(-8px) scale(.97); }
+  to   { opacity: 1; transform: none; }
+}
+/* Closing it collapses the space it took rather than snatching it away, so
+   the links do not jump up under a finger already on the way to one. */
+.butterfly-note[data-intro][data-closing] {
+  animation: bf-note-out .42s var(--ease) both;
+  overflow: hidden;
+}
+@keyframes bf-note-out {
+  from { opacity: 1; max-height: 260px; margin-top: 14px;
+         padding-top: 11px; padding-bottom: 12px; }
+  to   { opacity: 0; max-height: 0; margin-top: 0; margin-bottom: 0;
+         padding-top: 0; padding-bottom: 0; border-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .butterfly-note[data-intro] { animation: none; }
+  .butterfly-note[data-intro][data-closing] { animation: none; display: none; }
+}
+
 .butterfly-note::after {
   content: "";
   position: absolute;
@@ -787,14 +843,39 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   border-bottom: 1px solid var(--border-strong);
   transform: rotate(45deg);
 }
-.butterfly[data-state="resting"]:hover + .butterfly-note,
-.butterfly[data-state="resting"]:focus-visible + .butterfly-note,
+/* :has() rather than "+". The note used to be the butterfly's next sibling,
+   which is what the adjacent combinator needs — but the intro below puts it
+   in the page's flow, under the name, where it is nowhere near the butterfly
+   in the DOM. Asking the card whether its butterfly is hovered works wherever
+   the note lives. The same mechanism already dims the link rows. */
+#card:has(.butterfly[data-state="resting"]:hover) .butterfly-note,
+#card:has(.butterfly[data-state="resting"]:focus-visible) .butterfly-note,
 .butterfly-note[data-open] {
   opacity: 1;
   visibility: visible;
   transform: none;
   transition: opacity .16s var(--ease), transform .16s var(--ease);
 }
+.butterfly-note__close {
+  position: absolute;
+  top: 6px; right: 6px;
+  display: none;
+  width: 26px; height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: color .2s var(--ease), background-color .2s var(--ease);
+}
+.butterfly-note[data-intro] .butterfly-note__close { display: grid; place-items: center; }
+.butterfly-note__close svg { width: 15px; height: 15px; }
+.butterfly-note__close:hover { color: var(--text); background: var(--surface-2, rgba(128,128,128,.14)); }
+.butterfly-note__close:focus-visible { outline: 2px solid var(--accent-ink-to); outline-offset: 2px; }
+/* Room for the button, so a long title does not run under it. */
+.butterfly-note[data-intro] .butterfly-note__title { padding-right: 26px; }
+
 .butterfly-note__title {
   display: block;
   margin-bottom: 4px;
@@ -2381,11 +2462,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       var REST_TILT = -14;    // leaning into the name, the way it settles
       var FEET = { x: 0.5, y: 0.66 };   // where its feet are in its own box
       /* How far above the letter's ink the feet sit, as a share of the
-         butterfly's height. The blog's name is roughly twice this one's, so
-         the same drawing lands with far more of its body over the glyph here:
-         at 0 it covered the "h" outright and the name read "Soleimanzaden".
-         This perches it on the ascender with only its feet overlapping. */
-      var PERCH = 0.24;
+         butterfly's height. At 0 the body covered the "h" outright and the
+         name read "Soleimanzaden"; this perches it on the ascender with only
+         a wing tip overlapping. The value is --bf-perch in the stylesheet,
+         which varies by width, so it is read rather than held here. */
+      function perch() {
+        var v = parseFloat(getComputedStyle(bug).getPropertyValue('--bf-perch'));
+        return isNaN(v) ? 0.24 : v;
+      }
 
       /* ---- the drawing ----
          A monarch seen from above, head up, in a box from -50 to 50: golden
@@ -2563,16 +2647,27 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         popover.setAttribute('role', 'tooltip');
         popover.innerHTML =
           '<strong class="butterfly-note__title">' + esc(note.title) + '</strong>' +
-          '<span class="butterfly-note__text">' + esc(note.text) + '</span>';
-        frame.appendChild(popover);
+          '<span class="butterfly-note__text">' + esc(note.text) + '</span>' +
+          '<button type="button" class="butterfly-note__close" aria-label="Close">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+          'stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>' +
+          '</button>';
+        /* Under the name, not beside the butterfly. The intro shows it in the
+           page's flow here; as a popover it is absolutely positioned, so where
+           it sits in the DOM makes no difference to that. The hover rule uses
+           :has() precisely so this move is free. */
+        name.insertAdjacentElement('afterend', popover);
       }
 
       var flight = null, resting = false, timer = 0;
 
-      /* A place for its feet, as the transform that puts them there. */
-      function transform(step) {
+      /* A place for its feet, as the transform that puts them there. The lift
+         is passed in rather than read here: building the flight calls this
+         once per keyframe, and a getComputedStyle inside it would be ninety
+         style resolutions for a value that cannot change mid-flight. */
+      function transform(step, lift) {
         return 'translate(' + (step.x - bug.offsetWidth * FEET.x) + 'px, ' +
-                              (step.y - bug.offsetHeight * (FEET.y + PERCH)) + 'px) ' +
+                              (step.y - bug.offsetHeight * (FEET.y + lift)) + 'px) ' +
                'rotate(' + step.rotate + 'deg)';
       }
 
@@ -2591,8 +2686,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         var slack = Math.min(EDGE, Math.max(0, (room - width) / 2));
         var left = Math.max(slack, Math.min(at.x - width / 2, room - width - slack));
         popover.style.left = left + 'px';
-        popover.style.top = (at.y - bug.offsetHeight * (FEET.y + PERCH)
-                             - popover.offsetHeight - 10) + 'px';
+        popover.style.top = (at.y - bug.offsetHeight * (FEET.y + perch())
+                             - popover.offsetHeight - 10) + 'px';   // one read
         popover.style.setProperty('--arrow-x', (at.x - left) + 'px');
       }
 
@@ -2623,10 +2718,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       function rest() {
         var at = target();
         if (!at) return;
-        bug.style.transform = transform({ x: at.x, y: at.y, rotate: REST_TILT });
+        bug.style.transform = transform({ x: at.x, y: at.y, rotate: REST_TILT }, perch());
         bug.dataset.state = 'resting';
         resting = true;
-        if (popover) { bug.tabIndex = 0; placeNote(at); }
+        if (popover) { bug.tabIndex = 0; if (!introOpen) placeNote(at); showIntro(); }
       }
 
       function land() {
@@ -2643,14 +2738,61 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         if (popover) { bug.tabIndex = -1; setOpen(false); }
 
         if (!bug.animate) { rest(); return; }
+        var lift = perch();
         flight = bug.animate(
-          flightPath(from, to).map(function (step) { return { transform: transform(step) }; }),
+          flightPath(from, to).map(function (step) { return { transform: transform(step, lift) }; }),
           { duration: FLIGHT_MS, easing: 'linear', fill: 'forwards' });
         flight.finished.then(function () {
           if (flight) flight.cancel();
           flight = null;
           rest();
         }, function () {});
+      }
+
+      /* ---- the intro ----
+         Shown once per visitor, when the butterfly lands. The butterfly is
+         30px with no affordance; without this almost nobody discovers that
+         there is anything behind it. Once seen, never again — a returning
+         visitor just gets the butterfly. */
+      var SEEN = 'linktree-butterfly-seen';
+      var introOpen = false;
+
+      function seen() {
+        try { return localStorage.getItem(SEEN) === '1'; } catch (e) { return true; }
+      }
+      function markSeen() {
+        try { localStorage.setItem(SEEN, '1'); } catch (e) {}
+      }
+
+      function showIntro() {
+        if (!popover || introOpen || seen()) return;
+        introOpen = true;
+        markSeen();                       // before it is read, not after: a
+                                          // visitor who leaves mid-read has
+                                          // still been shown it.
+        popover.setAttribute('data-intro', '');
+        bug.setAttribute('aria-expanded', 'true');
+      }
+
+      /* Closing gives the space back gradually, then hands the element back
+         to the popover, which needs its absolute position recomputed because
+         the intro left it in the flow. */
+      function closeIntro() {
+        if (!introOpen) return;
+        introOpen = false;
+        var done = function () {
+          popover.removeAttribute('data-closing');
+          popover.removeAttribute('data-intro');
+          popover.removeEventListener('animationend', done);
+          bug.setAttribute('aria-expanded', 'false');
+          var at = target();
+          if (at) placeNote(at);
+        };
+        if (still) { done(); return; }
+        popover.addEventListener('animationend', done);
+        popover.setAttribute('data-closing', '');
+        setTimeout(function () { if (!introOpen) done(); }, 700);   // if the
+                                          // animation never fires
       }
 
       /* A reader who asks for less motion finds it already resting. */
@@ -2667,16 +2809,27 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         /* A tap or a click opens the note and a second one closes it: on a
            phone there is no pointing, and a reader who clicked may want it
            kept open. A tap anywhere else, or Escape, closes it. */
+        popover.querySelector('.butterfly-note__close')
+          .addEventListener('click', closeIntro);
+
         bug.addEventListener('click', function () {
           if (!resting) return;
-          setOpen(!popover.hasAttribute('data-open'));
           stir();
+          /* While the intro is up the note is already open and in the flow;
+             clicking the butterfly closes it rather than toggling a popover
+             that is not the thing on screen. */
+          if (introOpen) { closeIntro(); return; }
+          setOpen(!popover.hasAttribute('data-open'));
         });
         document.addEventListener('pointerdown', function (event) {
-          if (!bug.contains(event.target)) setOpen(false);
+          /* Only the popover closes on a stray tap. The intro has no timer
+             and a visible close button, so letting any touch dismiss it
+             would mean most visitors lose it before they have read a line. */
+          if (!introOpen && !bug.contains(event.target)) setOpen(false);
         });
         document.addEventListener('keydown', function (event) {
-          if (event.key === 'Escape') setOpen(false);
+          if (event.key !== 'Escape') return;
+          if (introOpen) closeIntro(); else setOpen(false);
         });
       }
 
@@ -2686,7 +2839,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
       /* A resting butterfly follows its letter when the page reflows. */
       if ('ResizeObserver' in window) {
-        new ResizeObserver(function () { if (resting) rest(); }).observe(frame);
+        new ResizeObserver(function () {
+          /* The intro changes the card's height itself, so re-perching on
+             that change would fight it. The butterfly's own letter has not
+             moved anyway — only what is under it. */
+          if (resting && !introOpen) rest();
+        }).observe(frame);
       }
     })();
 

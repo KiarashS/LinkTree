@@ -397,6 +397,27 @@ const contrast = (a, b) => {
           : bad(`butterfly sits ${(100 * where.into).toFixed(0)}% along "${where.text}", not on its last letter`);
     }
 
+    /* Hovering must still raise the note. This used to be an adjacent-sibling
+       rule, and the intro below moves the note out from beside the butterfly,
+       so it is now :has(). Nothing else here would notice if that rewrite had
+       silently stopped matching — the click path would carry on working. */
+    await page.evaluate(() => { try { localStorage.setItem('linktree-butterfly-seen', '1'); } catch (e) {} });
+    await page.reload();
+    await page.waitForSelector('.butterfly');
+    for (let t = 0; t < 70; t++) {
+      if (await page.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await page.waitForTimeout(100);
+    }
+    const noteVisible = () => page.$eval('.butterfly-note', (n) => getComputedStyle(n).visibility);
+    await page.hover('.butterfly');
+    await page.waitForTimeout(320);
+    const onHover = await noteVisible();
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(320);
+    onHover === 'visible' && (await noteVisible()) === 'hidden'
+      ? ok('hovering the butterfly raises its note, and dropping it hides it again')
+      : bad(`hover note: visible on hover=${onHover}, after leaving=${await noteVisible()}`);
+
     /* The note. A click opens it, a second click closes it, Escape closes
        it, and aria-expanded has to follow — a sighted reader sees the note
        either way, so only the attribute tells a screen reader. */
@@ -450,6 +471,137 @@ const contrast = (a, b) => {
       ? ok('aria-expanded goes back to false when the note closes')
       : bad(`aria-expanded is "${await expanded()}" with the note shut`);
     await closes('a click outside', () => page.mouse.click(5, 5));
+  }
+
+  /* It has to actually touch the letter on a phone, not hover a hair above
+     it. Measured on rendered pixels, because the box tells you nothing here:
+     the butterfly's lowest ink is a hindwing tip well inside a box that is
+     mostly empty, so the boxes can overlap while the drawing visibly floats.
+     That is what "it lands on the air on mobile" was — the box numbers were
+     near-identical at every width while the phone render looked wrong.
+
+     --bf-perch drops on narrow screens for this: the lift is a share of the
+     butterfly's own height, and the same share eats more of a 17px letter
+     than of a 22px one. */
+  if (PNG) {
+    for (const width of [390, 900]) {
+      const p2 = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: 'dark' });
+      await p2.goto(PAGE);
+      await p2.evaluate(() => { try { localStorage.setItem('linktree-butterfly-seen', '1'); } catch (e) {} });
+      await p2.reload();
+      await p2.waitForSelector('.butterfly');
+      for (let t = 0; t < 80; t++) {
+        if (await p2.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await p2.waitForTimeout(100);
+      }
+      await p2.waitForTimeout(250);
+      await p2.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+      const crop = await p2.evaluate(() => {
+        const bb = document.querySelector('.butterfly').getBoundingClientRect();
+        const n = document.querySelector('.name').getBoundingClientRect();
+        return { x: Math.max(0, Math.floor(bb.left) - 14), y: Math.floor(bb.top) - 6,
+                 width: Math.ceil(bb.width) + 28, height: Math.ceil(n.bottom - bb.top) + 10 };
+      });
+      const withBug = PNG.sync.read(await p2.screenshot({ clip: crop }));
+      await p2.addStyleTag({ content: '.butterfly{visibility:hidden!important}' });
+      const noBug = PNG.sync.read(await p2.screenshot({ clip: crop }));
+      await p2.addStyleTag({ content: '.name{visibility:hidden!important}' });
+      const blank = PNG.sync.read(await p2.screenshot({ clip: crop }));
+      await p2.close();
+
+      const differs = (a, c, i) =>
+        Math.abs(a.data[i] - c.data[i]) + Math.abs(a.data[i + 1] - c.data[i + 1]) +
+        Math.abs(a.data[i + 2] - c.data[i + 2]) > 40;
+      let bugInkBottom = -1, letterInkTop = -1;
+      for (let y = 0; y < withBug.height; y++) {
+        for (let x = 0; x < withBug.width; x++) {
+          const i = (withBug.width * y + x) << 2;
+          if (differs(withBug, noBug, i)) bugInkBottom = y;
+          if (letterInkTop < 0 && differs(noBug, blank, i)) letterInkTop = y;
+        }
+      }
+      const overlap = bugInkBottom - letterInkTop;
+      /* The floor differs by width, because the thing being guarded does.
+         With the phone lift in place the overlap is 5px at 390 and 2px at
+         900; take the override away and 390 falls to 1px, which is the state
+         that was reported as floating. A single floor of 1px passed that
+         regression — it had to be at least 2px above what the fault gives. */
+      const floor = width <= 560 ? 3 : 2;
+      overlap >= floor && overlap <= 8
+        ? ok(`${width}px — the butterfly sits on the letter (${overlap}px of ink overlap)`)
+        : bad(overlap < floor
+            ? `${width}px — the butterfly only reaches ${overlap}px into the letter, needs ${floor}`
+            : `${width}px — the butterfly is ${overlap}px into the letter`);
+    }
+  }
+
+  /* The intro. A 30px butterfly with no affordance is undiscoverable, so the
+     note shows itself once, on a visitor's first look. The three things that
+     make it worth having rather than annoying: it hides nothing, it never
+     comes back, and it waits to be closed rather than vanishing. */
+  {
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 1200 } });
+    const first = await ctx.newPage();
+    await first.goto(PAGE);
+    await first.evaluate(() => { try { localStorage.removeItem('linktree-butterfly-seen'); } catch (e) {} });
+    await first.reload();
+    await first.waitForSelector('.butterfly');
+    for (let t = 0; t < 80; t++) {
+      if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await first.waitForTimeout(100);
+    }
+    await first.waitForTimeout(800);
+
+    const state = () => first.evaluate(() => {
+      const n = document.querySelector('.butterfly-note');
+      const r = n.getBoundingClientRect();
+      const over = [];
+      document.querySelectorAll('.avatar, .name, .handle, .tagline, .status, .link')
+        .forEach((el) => {
+          const b = el.getBoundingClientRect();
+          const ox = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left));
+          const oy = Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top));
+          if (ox > 2 && oy > 2) over.push(el.className.split(' ')[0]);
+        });
+      return { intro: n.hasAttribute('data-intro'),
+               position: getComputedStyle(n).position,
+               visible: getComputedStyle(n).visibility === 'visible',
+               covers: over };
+    });
+
+    const shown = await state();
+    shown.intro && shown.visible
+      ? ok("the note introduces itself on a visitor's first look")
+      : bad(`intro did not show: data-intro=${shown.intro}, visible=${shown.visible}`);
+
+    /* The whole reason it sits in the flow. Over the butterfly it hid 84% of
+       the avatar; below the name as an overlay it buried the tagline. */
+    shown.position === 'static' && shown.covers.length === 0
+      ? ok('the intro pushes the page down instead of covering any of it')
+      : bad(`intro is ${shown.position} and covers: ${shown.covers.join(', ') || 'nothing'}`);
+
+    /* It has no timer, so it needs a way out that is not "tap anywhere" —
+       that would lose it for most visitors before they read a line. */
+    await first.click('.butterfly-note__close');
+    await first.waitForTimeout(900);
+    const closed = await state();
+    !closed.intro && !closed.visible && closed.position === 'absolute'
+      ? ok('its close button dismisses it and hands the note back to the popover')
+      : bad(`after closing: data-intro=${closed.intro}, visible=${closed.visible}, ${closed.position}`);
+
+    /* Once, not every visit. */
+    await first.reload();
+    await first.waitForSelector('.butterfly');
+    for (let t = 0; t < 80; t++) {
+      if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+      await first.waitForTimeout(100);
+    }
+    await first.waitForTimeout(700);
+    const again = await state();
+    !again.intro && !again.visible
+      ? ok('a returning visitor just gets the butterfly, not the note again')
+      : bad(`intro came back on a second visit: data-intro=${again.intro}`);
+    await ctx.close();
   }
 
   /* It reacts to being pointed at and to being clicked, and the dark theme
