@@ -568,7 +568,20 @@ const contrast = (a, b) => {
       if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
       await first.waitForTimeout(100);
     }
-    await first.waitForTimeout(800);
+    /* Sampled from here rather than after the usual settle, because the
+       thing being measured is over in 700ms. Resolves when the opening
+       ends, so it is the settle as well. */
+    const climb = await first.evaluate(() => new Promise((done) => {
+      const n = document.querySelector('.butterfly-note');
+      const out = [];
+      const t0 = performance.now();
+      (function tick() {
+        if (n.hasAttribute('data-intro')) out.push(Math.round(n.getBoundingClientRect().height));
+        if (performance.now() - t0 > 3000 || (out.length && !n.hasAttribute('data-opening'))) done(out);
+        else requestAnimationFrame(tick);
+      })();
+    }));
+    await first.waitForTimeout(400);
 
     const state = () => first.evaluate(() => {
       const n = document.querySelector('.butterfly-note');
@@ -591,6 +604,33 @@ const contrast = (a, b) => {
     shown.intro && shown.visible
       ? ok('the note introduces itself when the butterfly lands')
       : bad(`intro did not show: data-intro=${shown.intro}, visible=${shown.visible}`);
+
+    /* The room opens with the note. It used to fade into a gap that was
+       already there, so everything below it jumped its full height in one
+       frame and the note then caught up inside the space. Per-frame: the
+       note's own height has to climb in steps, and no single frame may
+       carry most of the climb — a fade-only animation reads here as one
+       step from nothing to everything. */
+    {
+      const full = Math.max(...climb, 0);
+      const steps = [];
+      for (let i = 1; i < climb.length; i++) if (climb[i] !== climb[i - 1]) steps.push(climb[i] - climb[i - 1]);
+      const biggest = Math.max(0, ...steps.map(Math.abs));
+      steps.length >= 5 && full > 40 && biggest <= full * 0.5
+        ? ok(`the intro's box grows with it (${steps.length} steps to ${full}px, biggest ${biggest}px)`)
+        : bad(`the intro's box did not grow gradually: ${steps.length} steps to ${full}px, biggest single frame ${biggest}px`);
+
+      /* And the cap is let go afterwards, or the note stays pinned to the
+         height it had when it opened and clips itself the first time the
+         text rewraps. */
+      const cap = await first.evaluate(() => {
+        const n = document.querySelector('.butterfly-note');
+        return { mh: getComputedStyle(n).maxHeight, opening: n.hasAttribute('data-opening') };
+      });
+      !cap.opening && !/^\d/.test(cap.mh)
+        ? ok('the height cap is released once it has opened')
+        : bad(`note still capped at max-height: ${cap.mh} (opening=${cap.opening})`);
+    }
 
     /* The whole reason it sits in the flow. Over the butterfly it hid 84% of
        the avatar; below the name as an overlay it buried the tagline. */

@@ -221,6 +221,32 @@ again by anyone coming back; nothing is stored now.
 
 Three things make that worth having rather than annoying:
 
+**The room opens with it.** The note used to fade into a gap that was
+already there: everything below jumped its full height — 104px at 900px,
+162px at 320px — in one frame, and the note then caught up inside the space.
+Now the box itself grows, so the page settles downward as the note slides in.
+
+Two things that are easy to get wrong here, both found by measuring rather
+than reasoning:
+
+- **The height cannot be a fixed cap.** `--note-h` is the note's own height,
+  set from script in the same frame the animation starts — reading
+  `offsetHeight` forces layout but not a paint, so the full-height state is
+  never on screen. A constant cannot work: 260px on a 104px note finishes the
+  growth in the first 40% of the duration and then stalls. The cap is
+  released once the animation ends, or the note stays pinned to the height it
+  opened at and clips itself the first time its text rewraps.
+- **`box-sizing: border-box` does not collapse the padding.** A border box
+  cannot be shorter than its own padding and border, so `max-height: 0` floors
+  at 23px here unless the padding is animated too — a bar of empty note
+  sitting open before the reveal starts.
+
+It also needs its own easing. `--ease` is near-expo and puts **76% of its
+travel in the first quarter**, which is right for a small control settling and
+is exactly the "all at once, then a long tail" this was meant to fix.
+`--ease-reveal` is even — 4% / 24% / 78% at the quarters — so the growth has a
+middle.
+
 The note sets `text-align: left` rather than inheriting the profile's
 centring. It is a paragraph: centred, its five lines start at five different
 x positions spanning 21px, so the eye hunts for each line's start. It also

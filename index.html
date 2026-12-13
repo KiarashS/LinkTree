@@ -123,6 +123,12 @@
   --radius-sm:  16px;
   --ring:       color-mix(in srgb, var(--accent-from) 55%, transparent);
   --ease:       cubic-bezier(.22, 1, .36, 1);
+  /* --ease is near-expo: it puts 76% of its travel in the first quarter,
+     which is what a small control settling wants and the opposite of what
+     a reveal wants. Opening the note that way still read as "all at once,
+     then a long tail" even once the box was animating. This one is even —
+     4% / 24% / 78% at the quarters — so the growth has a middle. */
+  --ease-reveal: cubic-bezier(.4, 0, .2, 1);
   --spring:     cubic-bezier(.34, 1.4, .64, 1);
 }
 
@@ -811,27 +817,53 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   width: auto;
   max-width: 100%;
   margin: 14px auto 2px;
-  animation: bf-note-in .6s var(--ease) both;
 }
 .butterfly-note[data-intro]::after { display: none; }
+
+/* Opening. The room it needs has to open *with* it. It used to fade into a
+   gap that was already there, so everything below jumped its full height —
+   104px at 900px, 162px at 320px — in a single frame, and the note then
+   caught up inside the space. Now the box grows as the note slides down
+   into it.
+
+   --note-h is the note's own height, set from script in the same frame the
+   animation starts, so the box arrives at full size exactly as the motion
+   ends. A fixed cap cannot do that: 260px on a 104px note finishes the
+   growth in the first 40% of the duration and stalls for the rest. */
+.butterfly-note[data-intro][data-opening] {
+  overflow: hidden;
+  animation: bf-note-in .7s var(--ease-reveal) both;
+}
 @keyframes bf-note-in {
-  from { opacity: 0; transform: translateY(-8px) scale(.97); }
-  to   { opacity: 1; transform: none; }
+  /* The padding has to be named even though box-sizing is border-box. A
+     border box cannot be shorter than its own padding and border, so
+     max-height: 0 floors at 23px here — a bar of empty note sitting open
+     before the reveal starts. Measured, not assumed: the note's height
+     began the animation at 23px with these two lines missing. */
+  from { opacity: 0; max-height: 0; margin-top: 0; margin-bottom: 0;
+         padding-top: 0; padding-bottom: 0; border-width: 0;
+         transform: translateY(-10px); }
+  /* Legible early, so most of the slide is of readable text rather than of
+     something still arriving. */
+  40%  { opacity: 1; }
+  to   { opacity: 1; max-height: var(--note-h); margin-top: 14px;
+         margin-bottom: 2px; padding-top: 11px; padding-bottom: 12px;
+         border-width: 1px; transform: none; }
 }
 /* Closing it collapses the space it took rather than snatching it away, so
    the links do not jump up under a finger already on the way to one. */
 .butterfly-note[data-intro][data-closing] {
-  animation: bf-note-out .42s var(--ease) both;
+  animation: bf-note-out .46s var(--ease-reveal) both;
   overflow: hidden;
 }
 @keyframes bf-note-out {
-  from { opacity: 1; max-height: 260px; margin-top: 14px;
-         padding-top: 11px; padding-bottom: 12px; }
+  from { opacity: 1; max-height: var(--note-h); margin-top: 14px;
+         margin-bottom: 2px; padding-top: 11px; padding-bottom: 12px; }
   to   { opacity: 0; max-height: 0; margin-top: 0; margin-bottom: 0;
          padding-top: 0; padding-bottom: 0; border-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .butterfly-note[data-intro] { animation: none; }
+  .butterfly-note[data-intro][data-opening] { animation: none; overflow: visible; }
   .butterfly-note[data-intro][data-closing] { animation: none; display: none; }
 }
 
@@ -2770,12 +2802,34 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
          the close that is still finishing, leaving the note invisible with
          the flag saying it is up: the butterfly's next click closes an intro
          nobody can see instead of opening the note. */
+      /* The three statements that matter run in one frame on purpose. The
+         note is put in the flow, measured, and set animating before the
+         browser paints, so its full height is never on screen: what gets
+         painted is the first frame of the growth, from nothing. Reading
+         offsetHeight forces the layout but not a paint. */
       function showIntro() {
         if (!popover || introOpen || introDone) return;
         introOpen = true;
         introDone = true;
         popover.setAttribute('data-intro', '');
+        measure();
+        if (!still) {
+          popover.setAttribute('data-opening', '');
+          var opened = function () {
+            popover.removeAttribute('data-opening');
+            popover.removeEventListener('animationend', opened);
+          };
+          popover.addEventListener('animationend', opened);
+          /* Freed either way: left on, its final keyframe would pin
+             max-height at a height the text has since outgrown. */
+          setTimeout(opened, 900);
+        }
         bug.setAttribute('aria-expanded', 'true');
+      }
+
+      /* Its own height, for the keyframes to grow to and collapse from. */
+      function measure() {
+        popover.style.setProperty('--note-h', popover.offsetHeight + 'px');
       }
 
       /* Closing gives the space back gradually, then hands the element back
@@ -2784,6 +2838,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       function closeIntro() {
         if (!introOpen) return;
         introOpen = false;
+        /* Taken again rather than reused: between opening and closing the
+           text may have rewrapped, and a stale height would make the
+           collapse start with a jump. */
+        popover.removeAttribute('data-opening');
+        measure();
         /* Both the animation and the fallback timer below call this, so it
            has to be the first one only: a reader who clicks the butterfly
            inside that window has the note open, and a second run would tell
@@ -2794,6 +2853,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           torn = true;
           popover.removeAttribute('data-closing');
           popover.removeAttribute('data-intro');
+          popover.style.removeProperty('--note-h');
           popover.removeEventListener('animationend', done);
           bug.setAttribute('aria-expanded', 'false');
           var at = target();
