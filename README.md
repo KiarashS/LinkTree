@@ -75,7 +75,7 @@ dependencies, no tracking — just three files you can drop on any static host.
 }
 ```
 
-Built-in icons: `tennis`, `hiking`, `cooking`, `gaming`, `watch`, `cycling`,
+Built-in icons: `tennis`, `walking`, `cooking`, `gaming`, `watch`, `cycling`,
 `book`, `swimming`,
 `github`, `linkedin`, `x`, `facebook`, `instagram`, `youtube`,
 `telegram`, `whatsapp`, `medium`, `devto`, `dribbble`, `mastodon`, `scholar`,
@@ -220,6 +220,12 @@ note opens by itself, on every visit. It was once-per-visitor via
 again by anyone coming back; nothing is stored now.
 
 Three things make that worth having rather than annoying:
+
+The note sets `text-align: left` rather than inheriting the profile's
+centring. It is a paragraph: centred, its five lines start at five different
+x positions spanning 21px, so the eye hunts for each line's start. It also
+made the same words read two ways, since the intro below was left-aligned
+and the popover was not.
 
 - **It hides nothing.** The intro sits in the page's *flow*, under the name,
   and pushes the rest down. Both overlay positions were measured and both
@@ -404,7 +410,7 @@ With `prefers-reduced-motion` the walk never runs and the section goes
 straight to its rested state, which is the legible one anyway — so nothing
 is lost by turning motion off.
 
-Icons available for these: `tennis`, `hiking`, `cooking`, `gaming`, `watch`,
+Icons available for these: `tennis`, `walking`, `cooking`, `gaming`, `watch`,
 `cycling`, `book`, `swimming`, `music`, plus everything in the main list.
 They are drawn on the same 24x24 stroke grid as the link icons, which matters
 more than it sounds: a tennis *racket* reads as a magnifying glass at 15px,

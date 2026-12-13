@@ -229,13 +229,13 @@ window.LINKTREE_CONFIG = {
   /* time, in order, so the eye is walked through them instead of being   */
   /* handed a wall of tags. Remove the block to drop the section.         */
   /*                                                                      */
-  /* Icons: tennis, hiking, cooking, gaming, watch, cycling, book,        */
+  /* Icons: tennis, walking, cooking, gaming, watch, cycling, book,       */
   /* swimming, music — plus anything else in the list at the top.         */
   interests: {
     heading: "My Free Time",
     items: [
       { label: "Tennis",   icon: "tennis" },
-      { label: "Walking",  icon: "hiking" },
+      { label: "Walking",  icon: "walking" },
       { label: "Cooking",  icon: "cooking" },
       { label: "Gaming",   icon: "gaming" },
       { label: "Swimming", icon: "swimming" },

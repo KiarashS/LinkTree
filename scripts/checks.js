@@ -822,6 +822,27 @@ const contrast = (a, b) => {
     await rm.close();
   }
 
+  /* Every icon a chip asks for has to be one the page actually has. svg()
+     falls back to the generic link glyph for a name it does not know, which
+     is right at runtime — a typo in config.js should not break the page —
+     but it means a typo is invisible: the chip renders, just with a chain
+     link on it. The icon table is a static literal in index.html, so reading
+     it as text is safe; the names it is checked against come from the live
+     config, because a commented-out block is still text in the file. */
+  {
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+    const table = src.slice(src.indexOf('var ICONS = {'));
+    const known = new Set(
+      [...table.slice(0, table.indexOf('\n    };')).matchAll(/^\s{6}([A-Za-z_$][\w$]*)\s*:\s*\['[fs]'/gm)]
+        .map((m) => m[1]));
+    const asked = await page.evaluate(() =>
+      ((window.LINKTREE_CONFIG.interests || {}).items || []).map((i) => i.icon));
+    const missing = asked.filter((n) => !known.has(n));
+    known.size > 5 && asked.length > 0 && missing.length === 0
+      ? ok(`all ${asked.length} interest icons resolve (${known.size} in the table)`)
+      : bad(`icons not in the table: ${missing.join(', ') || '(table or config did not parse)'}`);
+  }
+
   /* The interest walk plays once and then stops. It used to loop, which was
      worse than no animation: a full pass took nine chips x 1.9s, scrolling
      away restarted it from the first chip, and the eight unlit chips stayed
