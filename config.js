@@ -114,7 +114,7 @@ window.LINKTREE_CONFIG = {
       url: "https://kiarashs.ir/",
       // "home" matches the house your own site uses; "globe" is the alternative.
       icon: "home",
-      featured: true,
+      featured: false,
     },
     {
       label: "Profile",

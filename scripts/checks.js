@@ -1049,10 +1049,12 @@ const contrast = (a, b) => {
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.addStyleTag({ content: '::view-transition-new(root){animation-duration:6s !important}' });
     const crop = await page.evaluate(() => {
-      /* Start at the second row. The featured one spins a gradient border
+      /* Start at the second row. A featured row spins a gradient border
          forever, so it differs between any two captures however the glass is
          behaving — it cost 1.01% of "differing" pixels that had nothing to do
-         with the transition. */
+         with the transition. Which row is featured is config-driven and there
+         may be none, so this skips the first either way rather than looking
+         for one. */
       const a = document.querySelectorAll('.link')[1].getBoundingClientRect();
       const z = document.querySelectorAll('.link')[3].getBoundingClientRect();
       return { x: Math.round(a.x), y: Math.round(a.y),
