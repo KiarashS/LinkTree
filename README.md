@@ -563,24 +563,43 @@ through fog, washed morning blue, and the bay. Its four colours
 and the featured row; tying the sky to it means one can never change without
 the other.
 
-#### The drift
+#### The pan
 
-The wallpaper is never quite still. It rides its own layer, `.backdrop__sheet`,
-which very slowly pans and scales:
+The wallpaper is never still. It travels an **ellipse**, as two nested
+layers: `.backdrop__pan` carries the horizontal sweep and the zoom,
+`.backdrop__sheet` inside it carries the vertical one, a quarter cycle
+behind via a negative `animation-delay`. With x on a cosine and y on a sine,
+the pair traces an ellipse.
 
 | | |
 |---|---|
-| `--wall-drift` | `36s` for one sweep, so there and back is 72s |
+| `--wall-drift` | `22s` per axis sweep, so a full circuit is 44s |
+| `--wall-reach` / `--wall-rise` | `10%` / `6.5%` — the ellipse's two radii |
+| `--wall-zoom` | `1.05`, constant |
 | `--wall-bleed` | `14%` of oversize on every side |
 
-Two things about it are deliberate. It is a **transform on one element the
-compositor owns**, not an animated `background-position`, which would repaint
-the full viewport every frame. And the layer is oversized by `--wall-bleed`
-precisely so the travel plus the 1.00-to-1.05 scale can never pull an edge
-into frame; get that margin wrong and the seam appears at one end of a
-72-second sweep, which nobody catches by looking. `scripts/checks.js` steps
-the animation by hand and asserts the sheet still covers the viewport at
-eleven points. It holds still under `prefers-reduced-motion`.
+**Why an ellipse rather than one sweep back and forth.** A single alternating
+sweep has to stop and reverse at each end, and `ease-in-out` makes it
+decelerate into that stop. Measured on the version that did this, the motion
+a visitor saw in their first five seconds ranged from **2.1% to 36.8%** of
+the image depending purely on when they arrived — a 17x swing, with about a
+third of arrivals landing in a dead zone and reading the page as static.
+Speeding that up does not fix it: it brings the dead zones round more often
+and makes the reversal itself visible, which reads as a pendulum.
+
+Offset by a quarter cycle, the two axes cover for each other — when x is at
+its turn, y is at full speed — and the path closes on itself, so the loop is
+seamless and the direction never reverses. Tracked live, the speed holds
+between **8.7 and 13.3 px/s** wherever you arrive. That 1.5x range is just
+the ratio of the ellipse's two radii, and it is never a stop.
+
+It is a **transform on elements the compositor owns**, not an animated
+`background-position`, which would repaint the full viewport every frame.
+The outer layer is oversized by `--wall-bleed` so the reach plus the zoom
+can never pull an edge into frame; `scripts/checks.js` steps the pan by hand
+and asserts the sheet still covers the viewport at sixteen points round the
+path. Both layers hold still under `prefers-reduced-motion` — a guard naming
+only one leaves half the motion running, which the suite checks for.
 
 **Measure the drift over a few seconds, not over the whole sweep.** Two
 earlier versions of this got it wrong and both shipped a backdrop that looked
@@ -588,9 +607,15 @@ static:
 
 | What was measured | Reading | Why it was the wrong question |
 |---|---|---|
-| How far the sheet's left edge travels | 3px | The keyframes translate one way and scale the other, so they nearly cancel at the boundary — a third of the image was changing while the edge sat still |
+| How far the sheet's left edge travels | 3px | Translate and scale nearly cancel at the boundary — a third of the image was changing while the edge sat still |
 | Change from one end of the sweep to the other | 29% | Nobody watches for 72 seconds. That same page changed **0.42% in the first five seconds** and was indistinguishable from a still image |
-| **Change in a five-second window** | **26%** | What a visitor actually sees |
+| Change in a five-second window, at one phase | 26% | Sampled where that path happened to be fastest. The same page read **2.1%** near its turning points, which is where a third of visitors arrived |
+| **Worst five-second window, swept round the whole path** | **28%** | What the unluckiest visitor sees |
+
+The bar is 18%, which sits between the two shapes rather than at a round
+number: the elliptical pan's worst window is 28%, the same page with the
+quarter-cycle offset removed is 10%, and the backdrop that shipped looking
+static was 2.2%. A bar of 10 passed the broken shape.
 
 `--wall-bleed` is what pays for the travel: it oversizes the sheet, and
 oversizing crops the artwork. 14% is as far as that trade is worth making —

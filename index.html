@@ -137,25 +137,32 @@
      4% / 24% / 78% at the quarters — so the growth has a middle. */
   --ease-reveal: cubic-bezier(.4, 0, .2, 1);
 
-  /* The wallpaper's drift. --wall-drift is one sweep, so a full there and
-     back is twice this.
+  /* The wallpaper's pan. --wall-drift is one axis sweep, so a full circuit
+     of the ellipse is twice this.
 
-     These were 72s and +-1.1%, chosen so it would never be caught moving.
-     That is not a slow backdrop, it is a still one: measured, 0.42% of the
-     wallpaper changed in the first five seconds a visitor looks, which is
-     indistinguishable from a static image. The number that matters is the
-     change inside an attention span, not across the whole sweep — the old
-     values moved 29% end to end and looked like nothing. These move 23% in
-     five seconds.
+     This started at 72s and a +-1.1% diagonal, chosen so it would never be
+     caught moving. That is not a slow backdrop, it is a still one: 0.42% of
+     the wallpaper changed in the first five seconds a visitor looks. The
+     number that matters is the change inside an attention span, not across
+     the whole sweep — those values moved 29% end to end and looked like
+     nothing at all.
 
-     --wall-bleed must stay comfortably larger than the keyframes' travel
-     plus their scale, or the drift pulls an edge of the image into frame;
-     it is what pays for the travel, by oversizing and so cropping the
-     artwork. 14% is as far as that trade is worth making — at 18% the
-     sphere arc and the ribbons are visibly tighter for motion past what a
-     backdrop should be doing. */
-  --wall-drift: 36s;
+     The measured speed here is 8.7 to 13.3 px/s, constant, against the
+     diagonal's 0 to 8.3.
+
+     --wall-bleed must stay comfortably larger than the path's reach plus
+     the zoom, or the pan pulls an edge of the image into frame; it is what
+     pays for the travel, by oversizing and so cropping the artwork. 14% is
+     as far as that trade is worth making. */
+  --wall-drift: 22s;
   --wall-bleed: 14%;
+  /* The ellipse the wallpaper travels, and the constant zoom it rides at.
+     The path never puts both axes at their extreme at once, so it needs
+     less bleed than a diagonal of the same reach — which is why these are
+     larger than the +-7% / 4.5% the diagonal could afford. */
+  --wall-reach: 10%;
+  --wall-rise:  6.5%;
+  --wall-zoom:  1.05;
   --spring:     cubic-bezier(.34, 1.4, .64, 1);
 }
 
@@ -463,25 +470,56 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    background-position instead would repaint the whole viewport every frame.
    The layer is oversized by --wall-bleed on every side so the drift can
    never bring an edge into view. */
-.backdrop__sheet { display: none; }
-:root[data-wallpaper] .backdrop__sheet {
+.backdrop__pan, .backdrop__sheet { display: none; }
+:root[data-wallpaper] .backdrop__pan {
   display: block;
   position: absolute;
   inset: calc(var(--wall-bleed) * -1);
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: wall-pan-x var(--wall-drift) ease-in-out infinite alternate;
+}
+:root[data-wallpaper] .backdrop__sheet {
+  display: block;
+  position: absolute;
+  inset: 0;
   background-image: var(--wallpaper);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   transform-origin: 50% 50%;
   will-change: transform;
-  animation: wall-drift var(--wall-drift) ease-in-out infinite alternate;
+  animation: wall-pan-y var(--wall-drift) ease-in-out infinite alternate;
+  /* A quarter of the full there-and-back cycle. With x on a cosine and y a
+     quarter behind it on a sine, the pair traces an ellipse. */
+  animation-delay: calc(var(--wall-drift) / -2);
 }
-@keyframes wall-drift {
-  from { transform: translate3d(-7%, -4.5%, 0) scale(1); }
-  to   { transform: translate3d( 7%,  4.5%, 0) scale(1.1); }
+
+/* Two axes rather than one diagonal, because a single alternating sweep has
+   to STOP AND REVERSE at each end, and ease-in-out makes it decelerate into
+   that stop. Measured on the diagonal version: the motion a visitor saw in
+   their first five seconds ranged from 2.1% of the image to 36.8% depending
+   purely on when they happened to arrive — a 17x swing, and about a third
+   of arrivals landed in a dead zone and read the page as static. Raising
+   the speed does not fix that; it brings the dead zones round more often
+   and makes the reversal itself visible, which reads as a pendulum.
+
+   Offset by a quarter cycle, the two axes cover for each other: when x is
+   stationary at its turn, y is at full speed. The path closes on itself, so
+   the loop is seamless and the direction never reverses. Tracked live, the
+   speed stays between 8.7 and 13.3 px/s wherever you arrive — a 1.5x range,
+   which is just the ratio of the ellipse's two axes, and never a stop. */
+@keyframes wall-pan-x {
+  from { transform: translate3d(calc(var(--wall-reach) * -1), 0, 0) scale(var(--wall-zoom)); }
+  to   { transform: translate3d(var(--wall-reach), 0, 0) scale(var(--wall-zoom)); }
+}
+@keyframes wall-pan-y {
+  from { transform: translate3d(0, calc(var(--wall-rise) * -1), 0); }
+  to   { transform: translate3d(0, var(--wall-rise), 0); }
 }
 /* Still for anyone who asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
+  :root[data-wallpaper] .backdrop__pan,
   :root[data-wallpaper] .backdrop__sheet { animation: none; transform: none; }
 }
 @media (prefers-color-scheme: dark) {
@@ -1830,7 +1868,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 <body>
   <div class="backdrop" aria-hidden="true">
-    <div class="backdrop__sheet"></div>
+    <div class="backdrop__pan"><div class="backdrop__sheet"></div></div>
     <div class="blob blob--1"></div>
     <div class="blob blob--2"></div>
     <div class="blob blob--3"></div>

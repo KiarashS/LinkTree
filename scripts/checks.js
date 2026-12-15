@@ -969,81 +969,88 @@ const contrast = (a, b) => {
     if (!sheet) {
       bad('no .backdrop__sheet — the wallpaper has nothing to drift');
     } else {
-      const frames = await page.evaluate(() => {
-        const sh = document.querySelector('.backdrop__sheet');
-        const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
-        if (!a) return null;
-        const dur = a.effect.getTiming().duration;
-        const out = [];
-        for (let i = 0; i <= 10; i++) {
-          a.pause(); a.currentTime = dur * (i / 10);
-          const r = sh.getBoundingClientRect();
-          out.push([r.left, r.top, r.right, r.bottom]);
-        }
-        a.play();
-        return { out, w: innerWidth, h: innerHeight };
-      });
-      if (!frames) {
-        bad('the wallpaper sheet is not animating (no wall-drift)');
+      /* Both axes to the SAME currentTime. The quarter-cycle offset lives in
+         y's animation-delay, and currentTime is measured before the delay is
+         applied — so adding the offset here applies it twice, which parks
+         both axes at a turning point and makes the path look as though it
+         had dead zones it does not have. An earlier version of this did
+         exactly that and reported a 5.9x speed spread; tracking the live,
+         unpaused animation gives 7.4 to 11.0 px/s, a 1.5x spread, which is
+         just the ratio of the ellipse's two axes. f spans the closed path. */
+      const step = (f) => page.evaluate((f) => {
+        const all = document.getAnimations();
+        const x = all.find((a) => a.animationName === 'wall-pan-x');
+        const y = all.find((a) => a.animationName === 'wall-pan-y');
+        if (!x || !y) return false;
+        const d = x.effect.getTiming().duration;
+        x.pause(); y.pause();
+        x.currentTime = y.currentTime = 2 * d * f;
+        return d;
+      }, f);
+
+      const dur = await step(0);
+      if (!dur) {
+        bad('the wallpaper is not panning (no wall-pan-x / wall-pan-y)');
       } else {
-        const gaps = frames.out.filter(([l, t, r, b]) =>
-          l > 0.5 || t > 0.5 || r < frames.w - 0.5 || b < frames.h - 0.5);
-        const moved = Math.max(...frames.out.map(([l]) => l)) - Math.min(...frames.out.map(([l]) => l));
+        const frames = [];
+        for (let i = 0; i <= 15; i++) {
+          await step(i / 16);
+          frames.push(await page.evaluate(() => {
+            const r = document.querySelector('.backdrop__sheet').getBoundingClientRect();
+            return [r.left, r.top, r.right, r.bottom, innerWidth, innerHeight];
+          }));
+        }
+        const gaps = frames.filter(([l, t, r, b, w, h]) =>
+          l > 0.5 || t > 0.5 || r < w - 0.5 || b < h - 0.5);
         gaps.length === 0
-          ? ok(`wallpaper drifts without exposing an edge (${moved.toFixed(0)}px of travel)`)
-          : bad(`the drifting wallpaper leaves a gap at ${gaps.length} of 11 points in its sweep`);
+          ? ok(`wallpaper pans without exposing an edge (16 points round the path)`)
+          : bad(`the panning wallpaper leaves a gap at ${gaps.length} of 16 points`);
 
         /* How much of the wallpaper changes in the few seconds a visitor
-           actually looks. Two earlier versions of this asked the wrong
-           question and both passed a backdrop nobody could see move.
+           actually looks — AT THE WORST POINT ON THE PATH, not an average
+           and not one sample.
 
-           The first measured how far the sheet's left EDGE travelled. That
-           is not the motion: the keyframes translate one way and scale the
-           other, so they nearly cancel at the boundary — the edge moved 3px
-           while a third of the image changed.
+           Three earlier versions of this asked the wrong question and each
+           passed a backdrop that looked static. It measured how far the
+           sheet's left EDGE travelled (3px, while a third of the image was
+           moving — translate and scale cancel at the boundary). Then it
+           measured end of sweep to end of sweep (29%, but nobody watches a
+           72 second sweep; that page moved 0.42% in its first five seconds).
+           Then it measured a five-second window at ONE phase (26%, sampled
+           where the old diagonal happened to be fastest — the same page read
+           2.1% near its turning points, which is where a third of visitors
+           arrived).
 
-           The second measured the change from one END OF THE SWEEP to the
-           other, which was 29% and sounded healthy. Nobody watches a 72
-           second sweep. Inside the first five seconds that same page moved
-           0.42%, and it shipped looking static.
-
-           So: sample a five-second window, stepped rather than waited out.
-           Visible motion is the requirement, and it is the only one of the
-           three that a still backdrop fails. */
+           So: the window, swept round the whole path, worst case wins. */
         if (!PNG) {
-          console.log('  ! pngjs not installed, skipping the drift measurement');
+          console.log('  ! pngjs not installed, skipping the motion measurement');
         } else {
           await page.addStyleTag({ content:
             '#card,.toolbar,.foot,.source,.butterfly,.butterfly-note{visibility:hidden!important}' });
-          const at = async (f) => {
-            await page.evaluate((f) => {
-              const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
-              a.pause(); a.currentTime = a.effect.getTiming().duration * f;
-            }, f);
-            await page.waitForTimeout(220);
-            return PNG.sync.read(await page.screenshot());
-          };
-          /* Five seconds as a fraction of this sweep, taken from the middle
-             of it so the sample is not flattered by either turning point. */
-          const dur = await page.evaluate(() => {
-            const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
-            return a.effect.getTiming().duration;
-          });
-          const win = 5000 / dur;
-          const a = await at(0.3), b = await at(0.3 + win);
-          let n = 0;
-          for (let i = 0; i < a.data.length; i += 4) {
-            if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1])
-              + Math.abs(a.data[i + 2] - b.data[i + 2]) > 6) n++;
+          const shot = async (f) => { await step(f); await page.waitForTimeout(200);
+                                      return PNG.sync.read(await page.screenshot()); };
+          const win = 5000 / (2 * dur);          // 5s as a fraction of the full path
+          let worst = 101, worstAt = 0;
+          for (let i = 0; i < 8; i++) {
+            const from = i / 8;
+            const a = await shot(from), b = await shot(from + win);
+            let n = 0;
+            for (let k = 0; k < a.data.length; k += 4) {
+              if (Math.abs(a.data[k] - b.data[k]) + Math.abs(a.data[k + 1] - b.data[k + 1])
+                + Math.abs(a.data[k + 2] - b.data[k + 2]) > 6) n++;
+            }
+            const pct = n / (a.width * a.height) * 100;
+            if (pct < worst) { worst = pct; worstAt = Math.round(from * 100); }
           }
-          const pct = n / (a.width * a.height) * 100;
-          pct > 10
-            ? ok(`the wallpaper visibly moves (${pct.toFixed(0)}% of it changes in 5s)`)
-            : bad(`the drift is not visible: only ${pct.toFixed(1)}% of the wallpaper changes in the 5s a visitor looks`);
-          await page.evaluate(() => {
-            const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
-            if (a) a.play();
-          });
+          /* 18 sits between the two shapes rather than at a round number.
+             Measured at this duration: the elliptical pan's worst window is
+             28%, the same page with the quarter-cycle offset removed — so
+             both axes turn together and the path is a diagonal with dead
+             ends again — is 10%, and the backdrop that shipped looking
+             static was 2.2%. A bar of 10 passed the broken shape. */
+          worst > 18
+            ? ok(`the wallpaper moves wherever you arrive (worst 5s window ${worst.toFixed(0)}%, at ${worstAt}% of the path)`)
+            : bad(`arriving at ${worstAt}% of the path, only ${worst.toFixed(1)}% of the wallpaper moves in 5s`);
           await page.reload();
           await page.waitForTimeout(2200);
         }
@@ -1059,11 +1066,15 @@ const contrast = (a, b) => {
     await rm.waitForSelector('.backdrop__sheet');
     await rm.waitForTimeout(500);
     const still = await rm.evaluate(() => {
-      const sh = document.querySelector('.backdrop__sheet');
-      return { anim: getComputedStyle(sh).animationName,
-               running: document.getAnimations().filter((a) => a.animationName === 'wall-drift').length };
+      /* Both layers. The pan is split across two elements, and a guard that
+         names only one leaves half the motion running. */
+      const names = ['.backdrop__pan', '.backdrop__sheet']
+        .map((q) => getComputedStyle(document.querySelector(q)).animationName);
+      return { anim: names.join(' + '),
+               running: document.getAnimations()
+                 .filter((a) => /^wall-pan-/.test(a.animationName)).length };
     });
-    still.anim === 'none' && still.running === 0
+    still.anim === 'none + none' && still.running === 0
       ? ok('reduced motion: the wallpaper holds still')
       : bad(`reduced motion: wallpaper animation is "${still.anim}" (${still.running} running)`);
     await ctx.close();
@@ -1223,8 +1234,9 @@ const contrast = (a, b) => {
        at 5.37% the moment the drift became visible, with nothing wrong with
        the glass at all. The wallpaper is not what is under test. */
     await page.evaluate(() => {
-      const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
-      if (a) a.pause();
+      document.getAnimations()
+        .filter((a) => /^wall-pan-/.test(a.animationName))
+        .forEach((a) => a.pause());
     });
 
     await page.click('#theme');
