@@ -1058,6 +1058,45 @@ const contrast = (a, b) => {
     }
   }
 
+  /* The light wallpaper is DERIVED from the dark one, and a derivation can
+     flatten the artwork without breaking anything a test would normally
+     notice. The first one did: it mapped the dark original into a narrow
+     band near white, and near white a given luminance step is worth far
+     less to the eye than the same step near black. Both themes measured a
+     similar luminance ratio while light plainly read as the weaker image.
+
+     So compare them in CIELAB L*, where the eye actually judges this, on a
+     patch of bare wallpaper beside the rows. Shipped values: the flattened
+     light file read 4.4 against dark's 6.3; the current one reads 6.0. */
+  if (PNG) {
+    const Lstar = (Y) => Y > 0.008856 ? 116 * Math.pow(Y, 1 / 3) - 16 : 903.3 * Y;
+    const texture = async (scheme) => {
+      const ctx = await browser.newContext({ viewport: { width: 900, height: 1100 }, colorScheme: scheme });
+      const t = await ctx.newPage();
+      await t.goto(PAGE);
+      await t.waitForTimeout(2800);
+      const box = await t.evaluate(() => {
+        const r = document.querySelectorAll('.link')[2].getBoundingClientRect();
+        return { x: Math.round(r.right + 40), y: Math.round(r.y - 60), width: 280, height: 220 };
+      });
+      const png = PNG.sync.read(await t.screenshot({ clip: box }));
+      const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      const L = [];
+      for (let i = 0; i < png.data.length; i += 4)
+        L.push(0.2126 * lin(png.data[i]) + 0.7152 * lin(png.data[i + 1]) + 0.0722 * lin(png.data[i + 2]));
+      const mean = L.reduce((a, c) => a + c, 0) / L.length;
+      const sd = Math.sqrt(L.reduce((a, c) => a + (c - mean) ** 2, 0) / L.length);
+      await ctx.close();
+      return Lstar(mean + 1.6 * sd) - Lstar(Math.max(mean - 1.6 * sd, 0));
+    };
+    const lt = await texture('light'), dk = await texture('dark');
+    /* 0.8 of dark, which sits between the two files rather than at a round
+       number: the flattened one was 0.70 of dark, this one is 0.95. */
+    lt >= dk * 0.8
+      ? ok(`light wallpaper is as textured as dark (L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)})`)
+      : bad(`the light wallpaper is flat beside the dark one: L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)}`);
+  }
+
   /* Still for a reader who asked for less motion. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });

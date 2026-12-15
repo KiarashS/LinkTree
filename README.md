@@ -550,7 +550,25 @@ A naive lightness inversion does not work — the artwork is bright marks on a
 dark field, so inverting leaves a near-blank grey. What works is preserving
 each mark's *deviation* from its field and flipping the direction, so the
 sphere arc, the rays and the starfield stay legible as dark marks on a light
-field. The transform is in the commit history if you need to redo it.
+field. Every `stop-color` and `fill` goes through:
+
+```python
+nl = max(0.08, min(0.995, 0.96 - l * 1.15))   # lightness, flipped
+ns = min(s * 2.0, 0.34)                        # saturation, lifted and capped
+```
+
+**That `1.15` is the number to watch.** It was `0.80` at first, with a base of
+`0.95`, which maps the original into a narrow band near white — and near
+white a given luminance step is worth far less to the eye than the same step
+near black. Both wallpapers then measured a similar *luminance ratio* while
+light plainly read as the flatter image. Compared in CIELAB L\*, where the
+eye actually judges it, the flattened file carried a spread of **4.4** against
+dark's **6.3**; at `1.15` it reads **6.0**.
+
+`scripts/checks.js` compares the two in L\* on a patch of bare wallpaper and
+fails if light drops below 0.8 of dark — a bar that sits between the two
+files (0.70 and 0.95) rather than at a round number. Raise `k` past about
+`1.5` and light becomes *more* textured than dark, which is its own problem.
 
 They gzip to about **9 KB each**, which is less than a tenth of the WebP
 photographs they replaced, and they do not pixelate on a 6K display.
