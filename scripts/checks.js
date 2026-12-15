@@ -748,9 +748,16 @@ const contrast = (a, b) => {
     }
     await first.waitForTimeout(700);
     await first.click('.butterfly-note__close');
-    await first.waitForTimeout(450);
+    /* Well inside the collapse, not at its edge. This was 450ms against a
+       460ms animation, so whether the click landed before or after the
+       teardown was a coin toss — and the bug it is here for is real, so the
+       check reported a failure on perhaps two runs in three. Landing it at
+       120ms reproduces 4 times in 4 with the guard removed. */
+    await first.waitForTimeout(120);
     await first.click('.butterfly');
-    await first.waitForTimeout(600);         // outlast the 700ms fallback
+    /* Past the 700ms fallback AND the animation, so every pending teardown
+       has had its chance to clobber the state before it is read. */
+    await first.waitForTimeout(1500);
     const mid = await first.evaluate(() => ({
       open: document.querySelector('.butterfly-note').hasAttribute('data-open'),
       expanded: document.querySelector('.butterfly').getAttribute('aria-expanded'),
@@ -986,12 +993,23 @@ const contrast = (a, b) => {
           ? ok(`wallpaper drifts without exposing an edge (${moved.toFixed(0)}px of travel)`)
           : bad(`the drifting wallpaper leaves a gap at ${gaps.length} of 11 points in its sweep`);
 
-        /* How much of the wallpaper actually changes, not how far its left
-           edge goes. Those are different numbers and the edge is the wrong
-           one: the keyframes translate the sheet one way and scale it the
-           other, so the two nearly cancel at the boundary. Measured here,
-           the edge moves 3px while a third of the image changes — an edge
-           bar would have passed a drift nobody could see. */
+        /* How much of the wallpaper changes in the few seconds a visitor
+           actually looks. Two earlier versions of this asked the wrong
+           question and both passed a backdrop nobody could see move.
+
+           The first measured how far the sheet's left EDGE travelled. That
+           is not the motion: the keyframes translate one way and scale the
+           other, so they nearly cancel at the boundary — the edge moved 3px
+           while a third of the image changed.
+
+           The second measured the change from one END OF THE SWEEP to the
+           other, which was 29% and sounded healthy. Nobody watches a 72
+           second sweep. Inside the first five seconds that same page moved
+           0.42%, and it shipped looking static.
+
+           So: sample a five-second window, stepped rather than waited out.
+           Visible motion is the requirement, and it is the only one of the
+           three that a still backdrop fails. */
         if (!PNG) {
           console.log('  ! pngjs not installed, skipping the drift measurement');
         } else {
@@ -1005,16 +1023,23 @@ const contrast = (a, b) => {
             await page.waitForTimeout(220);
             return PNG.sync.read(await page.screenshot());
           };
-          const a = await at(0), b = await at(1);
+          /* Five seconds as a fraction of this sweep, taken from the middle
+             of it so the sample is not flattered by either turning point. */
+          const dur = await page.evaluate(() => {
+            const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
+            return a.effect.getTiming().duration;
+          });
+          const win = 5000 / dur;
+          const a = await at(0.3), b = await at(0.3 + win);
           let n = 0;
           for (let i = 0; i < a.data.length; i += 4) {
             if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1])
               + Math.abs(a.data[i + 2] - b.data[i + 2]) > 6) n++;
           }
           const pct = n / (a.width * a.height) * 100;
-          pct > 5
-            ? ok(`the wallpaper visibly moves (${pct.toFixed(0)}% of it changes across the sweep)`)
-            : bad(`the wallpaper barely drifts: only ${pct.toFixed(1)}% of it changes end to end`);
+          pct > 10
+            ? ok(`the wallpaper visibly moves (${pct.toFixed(0)}% of it changes in 5s)`)
+            : bad(`the drift is not visible: only ${pct.toFixed(1)}% of the wallpaper changes in the 5s a visitor looks`);
           await page.evaluate(() => {
             const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
             if (a) a.play();
@@ -1191,6 +1216,16 @@ const contrast = (a, b) => {
     });
     const shot = async () => PNG.sync.read(Buffer.from(
       (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...crop, scale: 1 } })).data, 'base64'));
+
+    /* Hold the wallpaper still. The two captures below are two seconds
+       apart and the drift moves about 5% of the image per second, so a
+       drifting backdrop reads here as the glass changing: this check failed
+       at 5.37% the moment the drift became visible, with nothing wrong with
+       the glass at all. The wallpaper is not what is under test. */
+    await page.evaluate(() => {
+      const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
+      if (a) a.pause();
+    });
 
     await page.click('#theme');
     await page.waitForTimeout(4800);          // circle has long since passed the rows

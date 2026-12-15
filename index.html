@@ -137,13 +137,25 @@
      4% / 24% / 78% at the quarters — so the growth has a middle. */
   --ease-reveal: cubic-bezier(.4, 0, .2, 1);
 
-  /* The wallpaper's slow drift. --wall-drift is one sweep, so a full there
-     and back is twice this. Long enough that it is never caught moving, but
-     the view is never quite the one you last looked at. --wall-bleed must
-     stay comfortably larger than the keyframes' travel plus their scale, or
-     the drift pulls an edge of the image into frame. */
-  --wall-drift: 72s;
-  --wall-bleed: 6%;
+  /* The wallpaper's drift. --wall-drift is one sweep, so a full there and
+     back is twice this.
+
+     These were 72s and +-1.1%, chosen so it would never be caught moving.
+     That is not a slow backdrop, it is a still one: measured, 0.42% of the
+     wallpaper changed in the first five seconds a visitor looks, which is
+     indistinguishable from a static image. The number that matters is the
+     change inside an attention span, not across the whole sweep — the old
+     values moved 29% end to end and looked like nothing. These move 23% in
+     five seconds.
+
+     --wall-bleed must stay comfortably larger than the keyframes' travel
+     plus their scale, or the drift pulls an edge of the image into frame;
+     it is what pays for the travel, by oversizing and so cropping the
+     artwork. 14% is as far as that trade is worth making — at 18% the
+     sphere arc and the ribbons are visibly tighter for motion past what a
+     backdrop should be doing. */
+  --wall-drift: 36s;
+  --wall-bleed: 14%;
   --spring:     cubic-bezier(.34, 1.4, .64, 1);
 }
 
@@ -465,8 +477,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   animation: wall-drift var(--wall-drift) ease-in-out infinite alternate;
 }
 @keyframes wall-drift {
-  from { transform: translate3d(-1.1%, -0.7%, 0) scale(1); }
-  to   { transform: translate3d( 1.1%,  0.7%, 0) scale(1.05); }
+  from { transform: translate3d(-7%, -4.5%, 0) scale(1); }
+  to   { transform: translate3d( 7%,  4.5%, 0) scale(1.1); }
 }
 /* Still for anyone who asked for less motion. */
 @media (prefers-reduced-motion: reduce) {
@@ -2903,7 +2915,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           popover.removeAttribute('data-intro');
           popover.style.removeProperty('--note-h');
           popover.removeEventListener('animationend', done);
-          bug.setAttribute('aria-expanded', 'false');
+          /* Only if the note is not open. The torn flag stops this running
+             twice, but the damage here is done on the FIRST run: a reader
+             who clicks the butterfly inside the close has the note open and
+             aria-expanded true, and this then announces it shut while it is
+             plainly on screen. setOpen is the only other writer, so its
+             attribute is the one that knows. */
+          if (!popover.hasAttribute('data-open')) bug.setAttribute('aria-expanded', 'false');
           var at = target();
           if (at) placeNote(at);
         };

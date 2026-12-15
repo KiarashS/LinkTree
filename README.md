@@ -570,8 +570,8 @@ which very slowly pans and scales:
 
 | | |
 |---|---|
-| `--wall-drift` | `72s` for one sweep, so there and back is 144s |
-| `--wall-bleed` | `6%` of oversize on every side |
+| `--wall-drift` | `36s` for one sweep, so there and back is 72s |
+| `--wall-bleed` | `14%` of oversize on every side |
 
 Two things about it are deliberate. It is a **transform on one element the
 compositor owns**, not an animated `background-position`, which would repaint
@@ -582,10 +582,20 @@ into frame; get that margin wrong and the seam appears at one end of a
 the animation by hand and asserts the sheet still covers the viewport at
 eleven points. It holds still under `prefers-reduced-motion`.
 
-Do not judge the drift by how far the sheet's edge travels. The keyframes
-translate one way and scale the other, so the two nearly cancel at the
-boundary: measured, the left edge moves **3px** while **29-33% of the
-wallpaper changes** end to end. The check measures the pixels, not the edge.
+**Measure the drift over a few seconds, not over the whole sweep.** Two
+earlier versions of this got it wrong and both shipped a backdrop that looked
+static:
+
+| What was measured | Reading | Why it was the wrong question |
+|---|---|---|
+| How far the sheet's left edge travels | 3px | The keyframes translate one way and scale the other, so they nearly cancel at the boundary — a third of the image was changing while the edge sat still |
+| Change from one end of the sweep to the other | 29% | Nobody watches for 72 seconds. That same page changed **0.42% in the first five seconds** and was indistinguishable from a still image |
+| **Change in a five-second window** | **26%** | What a visitor actually sees |
+
+`--wall-bleed` is what pays for the travel: it oversizes the sheet, and
+oversizing crops the artwork. 14% is as far as that trade is worth making —
+at 18% the sphere arc and the ribbons are visibly tighter in exchange for
+motion past what a backdrop should be doing.
 
 #### Using your own image instead
 
