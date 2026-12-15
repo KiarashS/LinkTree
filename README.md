@@ -660,6 +660,51 @@ oversizing crops the artwork. 14% is as far as that trade is worth making —
 at 18% the sphere arc and the ribbons are visibly tighter in exchange for
 motion past what a backdrop should be doing.
 
+#### Why the wallpaper is named twice
+
+The two filenames appear both in `config.js` and as `--wallpaper` /
+`--wallpaper-dark` in the stylesheet, and `<html>` carries a literal
+`data-wallpaper`. That duplication is deliberate.
+
+`config.js` is a separate request. Anything that waits for it cannot be on
+screen at the first paint — so while the wallpaper was set from there, the
+page opened on the *drawn mesh fallback*, a completely different pastel
+backdrop, next to the card's empty glass shell, and only then swapped. On an
+iPhone 13 emulation over slow 3G with 4x CPU throttling, served by a gzipping
+server to match GitHub Pages, that wrong page was up for **535ms**.
+
+CSS needs no fetch, so the defaults live there and the first paint is already
+right. `config.js` still has the last word: it overrides both URLs, and a
+config with no `wallpaper` removes the attribute and lets the mesh through.
+That one case still flashes, and it is the right way round — the shipped
+config has a wallpaper, so the common path is the fast one.
+
+| | first paint | content | wrong backdrop |
+|---|---|---|---|
+| wallpaper set from `config.js` | 1056ms | 1621ms | **535ms** |
+| wallpaper in CSS | **912ms** | 1732ms | **0ms** |
+
+Content lands 111ms later because the wallpaper now starts downloading at the
+first paint instead of after `config.js`, so the two share the pipe. A
+`<link rel="preload">` on `config.js` was tried and made it *worse* (1809ms),
+so it is not there.
+
+Measure this over HTTP, never `file://` — `file://` ignores network
+throttling, which reported 24ms for a 1.8-second problem. And measure against
+a server that compresses: `python3 -m http.server` does not, and served the
+56KB raw wallpaper instead of the 9.6KB GitHub Pages actually sends, which
+inflated the content cost 6x.
+
+Nothing stops the two copies drifting apart, so `scripts/checks.js` compares
+them — the CSS side read from the file, since a live page has already been
+overridden by `config.js`, and the config side read from the live page, since
+a commented-out block is still text in the file.
+
+The card is hidden until it has content, for the same reason: it is in the
+static markup, so until the renderer runs it is an empty glass slab. Scripting
+off is handled by the `<noscript>` style, and a `config.js` that fails replaces
+`#card` outright, so neither case is left looking at nothing.
+
 #### Using your own image instead
 
 ```js
@@ -670,7 +715,9 @@ theme: {
 }
 ```
 
-Any raster format works too — the shipped pair is simply vector.
+Any raster format works too — the shipped pair is simply vector. Change these
+and change the `--wallpaper` / `--wallpaper-dark` defaults in `index.html` to
+match, or the checks will say so.
 
 The image replaces the drawn mesh, the drawn bokeh switches off (an image
 brings its own edges), and the vignette becomes a flat scrim. That scrim is

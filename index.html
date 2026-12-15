@@ -1,5 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<!-- data-wallpaper is static for the same reason the URLs above are:
+     it gates the wallpaper and hides the drawn mesh, and waiting for
+     config.js to set it is what put the mesh on screen first. A config
+     without a wallpaper removes it again, below. -->
+<html lang="en" data-wallpaper>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -156,6 +160,18 @@
      as far as that trade is worth making. */
   --wall-drift: 22s;
   --wall-bleed: 14%;
+
+  /* The wallpaper itself, and the matching `data-wallpaper` on <html>.
+     These are duplicated in config.js on purpose, and the duplication is
+     the point: config.js is fetched and run, so anything that waits for it
+     cannot be on screen at the first paint. Setting the wallpaper from
+     there left the drawn mesh fallback — a completely different, pastel
+     backdrop — on screen for 1838ms on a throttled phone, and only then
+     replaced it. CSS needs no fetch, so the first paint is already right.
+     config.js still has the last word and overrides both of these; the
+     check suite asserts the two agree, so they cannot drift apart. */
+  --wallpaper:      url("wallpaper.svg");
+  --wallpaper-dark: url("wallpaper-night.svg");
   /* The ellipse the wallpaper travels, and the constant zoom it rides at.
      The path never puts both axes at their extreme at once, so it needs
      less bleed than a diagonal of the same reach — which is why these are
@@ -321,6 +337,9 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    the transform the entrance animation left on the <li>, which confines a
    descendant's backdrop-filter to that subtree. With the class dropped once
    it has played, a row's blur moves 13.6% of its pixels. */
+/* See data-filled in the renderer: an empty card is worse than no card. */
+.card:not([data-filled]) { opacity: 0; }
+
 .card, .toolbar, .modal, .toast,
 .link, .social, .badge, .mail, .post, .chip-well {
   /* The Tahoe edge. A thin bright lip along the top where light catches the
@@ -2147,7 +2166,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
        string early. Parentheses are left alone: they are legal inside a
        quoted url() and a data: URI needs them. */
     var clean = function (u) { return String(u).replace(/["'\\\s]/g, ''); };
-    if (theme.wallpaper) {
+    if (!theme.wallpaper) {
+      /* No wallpaper configured: take the attribute the markup sets back off
+         and let the drawn mesh through. This is the one case that still
+         flashes — the mesh arrives late instead of the photograph — and it
+         is the right way round, because the shipped config does have a
+         wallpaper, so the common path is the fast one. */
+      root.removeAttribute('data-wallpaper');
+    } else {
       root.style.setProperty('--wallpaper', 'url("' + clean(theme.wallpaper) + '")');
       if (theme.wallpaperDark) {
         root.style.setProperty('--wallpaper-dark', 'url("' + clean(theme.wallpaperDark) + '")');
@@ -2322,6 +2348,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
     var card = document.getElementById('card');
     card.innerHTML = html;
+    /* The card is in the static markup, so until this line runs it is an
+       empty glass slab — the white bar in the screenshot that went with the
+       wrong backdrop. Hidden until it has something in it, the first paint
+       is the wallpaper and the toolbar, which is what the page settles to
+       anyway. Scripting off is already handled by the <noscript> style, and
+       a config.js that fails replaces #card outright, so neither case can
+       be left looking at nothing. */
+    card.setAttribute('data-filled', '');
 
     if (profile.name) document.title = profile.name + ' — Links';
 

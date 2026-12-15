@@ -1129,6 +1129,98 @@ const contrast = (a, b) => {
       : bad(`.backdrop height is "${(h || 'unset').trim()}" — vh, dvh and a bare inset all resize with a phone's URL bar`);
   }
 
+  /* What is on screen BEFORE config.js arrives.
+
+     config.js is fetched, so anything that waits for it cannot be at the
+     first paint. It used to carry the wallpaper, and the page therefore
+     opened on the drawn mesh fallback — a completely different, pastel
+     backdrop — plus the card's empty glass shell. Measured on a throttled
+     phone against a gzipping server, that wrong page was up for 535ms.
+
+     So the wallpaper's URLs and `data-wallpaper` are in the static source
+     now, and config.js only overrides them. This holds config.js back and
+     looks at the page in the gap, which is the one way to see what a
+     visitor on a slow connection sees. Blocking it outright would take the
+     error fallback instead, which is a different path. */
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const slow = await ctx.newPage();
+    await slow.route('**/config.js', async (route) => {
+      await new Promise((r) => setTimeout(r, 2500));
+      await route.continue();
+    });
+    slow.goto(PAGE).catch(() => {});              // resolves only once config lands
+    /* `attached`, not the default `visible`. The sheet is display:none until
+       something sets data-wallpaper — so a visibility wait sits here until
+       config.js lands, which is the very thing this check is holding back,
+       and the check then reports that it could not hold it back. */
+    await slow.waitForSelector('.backdrop__sheet', { state: 'attached', timeout: 10000 });
+    await slow.waitForTimeout(400);
+
+    const early = await slow.evaluate(() => {
+      const root = document.documentElement;
+      const sheet = getComputedStyle(document.querySelector('.backdrop__sheet'));
+      const blob = document.querySelector('.blob');
+      const card = document.getElementById('card');
+      return {
+        configIn: !!window.LINKTREE_CONFIG,
+        wallpaper: sheet.backgroundImage,
+        sheetShown: sheet.display !== 'none',
+        meshShown: !!blob && getComputedStyle(blob).display !== 'none',
+        cardVisible: !!card && Number(getComputedStyle(card).opacity) > 0,
+        rendered: !!document.querySelector('.link'),
+        attr: root.hasAttribute('data-wallpaper'),
+      };
+    });
+
+    if (early.configIn || early.rendered) {
+      bad('could not hold config.js back — this check proves nothing as written');
+    } else {
+      const faults = [];
+      if (!early.attr || !early.sheetShown) faults.push('the wallpaper layer is not showing');
+      if (!/wallpaper/.test(early.wallpaper)) faults.push(`sheet background is ${early.wallpaper}`);
+      if (early.meshShown) faults.push('the drawn mesh fallback is on screen');
+      if (early.cardVisible) faults.push("the card's empty shell is on screen");
+      faults.length === 0
+        ? ok('before config.js lands, the page already shows the real wallpaper and no empty card')
+        : bad('first paint, before config.js: ' + faults.join('; '));
+    }
+    await slow.waitForTimeout(2600);
+    await slow.close();
+    await ctx.close();
+  }
+
+  /* The static URLs above duplicate config.js, which is the price of having
+     them at the first paint. Nothing stops the two drifting apart, and a
+     stale one would show the wrong image for a moment and then swap — so
+     compare them. The CSS side has to be read from the file, because by the
+     time a page is live config.js has already overridden it; the config side
+     has to be read from the live page, because a commented-out block is
+     still text in the file. */
+  {
+    const html = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+    const cssDefaults = {};
+    for (const k of ['wallpaper', 'wallpaper-dark']) {
+      const m = html.match(new RegExp('\\n\\s*--' + k + ':\\s*url\\("([^"]+)"\\)'));
+      if (m) cssDefaults[k] = m[1];
+    }
+    const fromConfig = await page.evaluate(() => {
+      const t = (window.LINKTREE_CONFIG || {}).theme || {};
+      return { 'wallpaper': t.wallpaper || null, 'wallpaper-dark': t.wallpaperDark || null };
+    });
+    const drift = Object.keys(fromConfig).filter(
+      (k) => (fromConfig[k] || null) !== (cssDefaults[k] || null));
+    drift.length === 0
+      ? ok(`the CSS wallpaper defaults match config.js (${cssDefaults.wallpaper}, ${cssDefaults['wallpaper-dark']})`)
+      : bad('CSS defaults have drifted from config.js: ' + drift.map(
+          (k) => `--${k} is ${cssDefaults[k] || 'unset'} but config says ${fromConfig[k] || 'nothing'}`).join('; '));
+
+    /* And the attribute the CSS is gated on is in the markup, not set late. */
+    /data-wallpaper/.test((html.match(/<html[^>]*>/) || [''])[0])
+      ? ok('data-wallpaper is on <html> in the source, so the mesh never paints')
+      : bad('<html> has no data-wallpaper — the wallpaper waits for config.js again');
+  }
+
   /* Still for a reader who asked for less motion. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });
