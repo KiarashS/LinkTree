@@ -368,6 +368,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .backdrop {
   position: fixed;
   inset: 0;
+  /* lvh, not vh or dvh, and not the `inset: 0` above on its own. A fixed
+     element is sized by the viewport, and on a phone the viewport changes
+     height every time the URL bar hides or returns — so the wallpaper, which
+     is `cover`, rescaled mid-scroll and visibly jumped. Measured at 390px
+     wide: 844 to 788 took the sheet from 1134px tall to 1059 and moved 10.9%
+     of the pixels on screen. lvh is the LARGE viewport height, the one with
+     the bar retracted, and it does not change as the bar comes and goes.
+     dvh would be exactly wrong here: it is the one that tracks it. The
+     `inset: 0` stays as the fallback for anything without lvh. */
+  height: 100lvh;
   z-index: -1;
   overflow: hidden;
   /* An iOS-style mesh: several broad colour fields bleeding into each other
@@ -2104,11 +2114,25 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       root.style.setProperty('--wipe-y', y + 'px');
       root.style.setProperty('--wipe-r', Math.ceil(reach) + 'px');
 
+      /* Hold the wallpaper still for the length of the wipe. A view
+         transition freezes the outgoing page into a snapshot, but the live
+         DOM underneath carries on — so the pan kept travelling while the
+         snapshot did not, and the two were 6.9px apart by the time the
+         snapshot was removed. That discrepancy is the jump. Paused, the
+         snapshot and the live page agree on where the wallpaper is, and the
+         only thing the wipe reveals is the other theme's image, which is
+         the point of it. */
+      var panning = document.getAnimations()
+        .filter(function (a) { return /^wall-pan-/.test(a.animationName); });
+      panning.forEach(function (a) { a.pause(); });
+      var resume = function () { panning.forEach(function (a) { a.play(); }); };
+
       var vt = document.startViewTransition(commit);
       vt.finished.catch(function () {}).then(function () {
         root.style.removeProperty('--wipe-x');
         root.style.removeProperty('--wipe-y');
         root.style.removeProperty('--wipe-r');
+        resume();
       });
     });
 

@@ -611,6 +611,26 @@ seamless and the direction never reverses. Tracked live, the speed holds
 between **8.7 and 13.3 px/s** wherever you arrive. That 1.5x range is just
 the ratio of the ellipse's two radii, and it is never a stop.
 
+**Two ways a moving wallpaper jumps, both fixed and both guarded.**
+
+`.backdrop` is `position: fixed` with `height: 100lvh` — `lvh` specifically.
+A fixed element is sized by the viewport, and on a phone the viewport changes
+height every time the URL bar hides or returns, which resizes the backdrop
+and rescales the `cover` image under it. Measured at 390px wide, a 844-to-788
+change took the sheet from 1134px tall to 1059 and moved **10.9%** of the
+pixels on screen mid-scroll. `lvh` is the *large* viewport height, the one
+with the bar retracted, and it does not move as the bar comes and goes; `dvh`
+is exactly the wrong choice, since tracking the bar is its whole purpose.
+Scrolling with the viewport held constant moves the wallpaper 0.00%, so the
+URL bar was the only cause. Headless has no URL bar, so the suite checks the
+declaration rather than the behaviour.
+
+The theme toggle **pauses the pan for the length of the wipe**. A view
+transition freezes the outgoing page into a snapshot while the live DOM
+carries on, so the pan and the snapshot ended **6.9px** apart and the
+wallpaper snapped when the snapshot was dropped. Paused, the two agree, and
+the only thing the wipe reveals is the other theme's image.
+
 It is a **transform on elements the compositor owns**, not an animated
 `background-position`, which would repaint the full viewport every frame.
 The outer layer is oversized by `--wall-bleed` so the reach plus the zoom

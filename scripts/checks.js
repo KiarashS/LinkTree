@@ -1097,6 +1097,38 @@ const contrast = (a, b) => {
       : bad(`the light wallpaper is flat beside the dark one: L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)}`);
   }
 
+  /* The two jumps a reader reported, each guarded by the thing that fixes
+     it rather than by its symptom. */
+  {
+    const moved = await page.evaluate(async () => {
+      const centre = () => {
+        const r = document.querySelector('.backdrop__sheet').getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2];
+      };
+      const a = centre();
+      document.querySelector('#theme').click();
+      await new Promise((r) => setTimeout(r, 500));   // the wipe's own length
+      const b = centre();
+      return Math.hypot(b[0] - a[0], b[1] - a[1]);
+    });
+    moved < 2
+      ? ok(`the wallpaper holds still through the theme wipe (${moved.toFixed(1)}px)`)
+      : bad(`the wallpaper travelled ${moved.toFixed(1)}px during the wipe — it will jump when the snapshot is dropped`);
+    await page.waitForTimeout(900);
+
+    /* lvh, specifically. vh and dvh both track the viewport as a phone's URL
+       bar hides and returns, which resizes a fixed backdrop and rescales a
+       `cover` image under it — measured at 10.9% of the pixels on screen.
+       Headless has no URL bar, so the behaviour itself cannot be reproduced
+       here; what can be checked is that the declaration says lvh. */
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+    const rule = (src.match(/\.backdrop \{[\s\S]*?\n\}/) || [''])[0];
+    const h = (rule.match(/\n\s*height:\s*([^;]+);/) || [])[1];
+    h && /lvh/.test(h)
+      ? ok(`the backdrop's height is ${h.trim()}, which a URL bar cannot change`)
+      : bad(`.backdrop height is "${(h || 'unset').trim()}" — vh, dvh and a bare inset all resize with a phone's URL bar`);
+  }
+
   /* Still for a reader who asked for less motion. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });
@@ -1267,21 +1299,36 @@ const contrast = (a, b) => {
     const shot = async () => PNG.sync.read(Buffer.from(
       (await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...crop, scale: 1 } })).data, 'base64'));
 
-    /* Hold the wallpaper still. The two captures below are two seconds
-       apart and the drift moves about 5% of the image per second, so a
-       drifting backdrop reads here as the glass changing: this check failed
-       at 5.37% the moment the drift became visible, with nothing wrong with
-       the glass at all. The wallpaper is not what is under test. */
-    await page.evaluate(() => {
-      document.getAnimations()
-        .filter((a) => /^wall-pan-/.test(a.animationName))
-        .forEach((a) => a.pause());
+    /* Hold the wallpaper still, so the only thing that can differ between
+       the two captures is the glass. The page pauses the pan for the length
+       of a real wipe anyway; this check stretches the wipe to 6s, which
+       outlasts that pause, so without this the captures straddle the moment
+       the pan resumes and read 3.54% with nothing wrong.
+
+       This pause used to be load-bearing in a bad way — it was the only
+       reason the check passed, and it hid a real jump: the snapshot freezes
+       while the live DOM pans on, so the two ended 6.9px apart. That now has
+       a check of its own, above, which is why pausing here is honest. */
+    const freeze = () => page.evaluate(() => {
+      const pan = document.getAnimations().filter((a) => /^wall-pan-/.test(a.animationName));
+      pan.forEach((a) => a.pause());
+      return pan.map((a) => a.currentTime);
     });
+    const rewind = (at) => page.evaluate((at) => {
+      document.getAnimations().filter((a) => /^wall-pan-/.test(a.animationName))
+        .forEach((a, i) => { a.pause(); a.currentTime = at[i]; });
+    }, at);
+    const frozenAt = await freeze();
 
     await page.click('#theme');
     await page.waitForTimeout(4800);          // circle has long since passed the rows
     const inside = await shot();
     await page.waitForTimeout(2000);          // transition over, real DOM painting
+    /* The page resumes the pan on vt.finished, which undoes the freeze above
+       — so put the wallpaper back where it was for the second capture. Not
+       doing this reads 2.78%, all of it wallpaper that has moved on. */
+    await rewind(frozenAt);
+    await page.waitForTimeout(200);
     const outside = await shot();
 
     let differ = 0;
