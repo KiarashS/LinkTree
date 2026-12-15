@@ -91,8 +91,15 @@
 
   /* Panes that carry content. --surface is a veil that only lightens what
      is behind it; --pane occludes, so the aurora reads *around* the card
-     instead of through the text. */
-  --pane:       rgba(255, 255, 255, 0.36);
+     instead of through the text.
+
+     This was 0.36 while the Golden Gate photographs were the wallpaper and
+     the scrim was 0: light's footer sat straight on a busy image. Fluent Web
+     does not need it — measured, light's worst reading moves only 5.72 to
+     5.61 across --pane 0.36 to 0.22, because the binding spot is not on the
+     card at all. The muted ink below is still paying its own share of that
+     and cannot be given back; light falls to 4.62 if it is. */
+  --pane:       rgba(255, 255, 255, 0.26);
   --tip-bg:     rgba(255, 255, 255, 0.34);
   --note-bg:    rgba(247, 248, 253, 0.97);
   --modal-bg:   rgba(240, 242, 250, 0.52);
@@ -129,6 +136,14 @@
      then a long tail" even once the box was animating. This one is even —
      4% / 24% / 78% at the quarters — so the growth has a middle. */
   --ease-reveal: cubic-bezier(.4, 0, .2, 1);
+
+  /* The wallpaper's slow drift. --wall-drift is one sweep, so a full there
+     and back is twice this. Long enough that it is never caught moving, but
+     the view is never quite the one you last looked at. --wall-bleed must
+     stay comfortably larger than the keyframes' travel plus their scale, or
+     the drift pulls an edge of the image into frame. */
+  --wall-drift: 72s;
+  --wall-bleed: 6%;
   --spring:     cubic-bezier(.34, 1.4, .64, 1);
 }
 
@@ -427,21 +442,42 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
     radial-gradient(circle at 68% 34%, var(--wall-sky)   0 5%,  transparent 6%);
 }
 
-/* An actual photograph, if config.js names one. The drawn mesh stays as the
-   fallback and as the no-image default; a photo simply covers it.
-   Three states again, so the toggle wins in both directions. */
-:root[data-wallpaper] .backdrop {
+/* The wallpaper image, if config.js names one. The drawn mesh stays as the
+   fallback and as the no-image default; the image simply covers it.
+   Three states again, so the toggle wins in both directions.
+
+   It rides its own layer rather than sitting on .backdrop, so that the slow
+   drift below is a transform on one element the compositor owns — animating
+   background-position instead would repaint the whole viewport every frame.
+   The layer is oversized by --wall-bleed on every side so the drift can
+   never bring an edge into view. */
+.backdrop__sheet { display: none; }
+:root[data-wallpaper] .backdrop__sheet {
+  display: block;
+  position: absolute;
+  inset: calc(var(--wall-bleed) * -1);
   background-image: var(--wallpaper);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: wall-drift var(--wall-drift) ease-in-out infinite alternate;
+}
+@keyframes wall-drift {
+  from { transform: translate3d(-1.1%, -0.7%, 0) scale(1); }
+  to   { transform: translate3d( 1.1%,  0.7%, 0) scale(1.05); }
+}
+/* Still for anyone who asked for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-wallpaper] .backdrop__sheet { animation: none; transform: none; }
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-wallpaper]:not([data-theme="light"]) .backdrop {
+  :root[data-wallpaper]:not([data-theme="light"]) .backdrop__sheet {
     background-image: var(--wallpaper-dark, var(--wallpaper));
   }
 }
-:root[data-theme="dark"][data-wallpaper] .backdrop {
+:root[data-theme="dark"][data-wallpaper] .backdrop__sheet {
   background-image: var(--wallpaper-dark, var(--wallpaper));
 }
 /* The drawn bokeh is redundant over a photo — a photo has its own — and the
@@ -1782,6 +1818,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 <body>
   <div class="backdrop" aria-hidden="true">
+    <div class="backdrop__sheet"></div>
     <div class="blob blob--1"></div>
     <div class="blob blob--2"></div>
     <div class="blob blob--3"></div>

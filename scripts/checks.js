@@ -568,20 +568,42 @@ const contrast = (a, b) => {
       if (await first.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
       await first.waitForTimeout(100);
     }
-    /* Sampled from here rather than after the usual settle, because the
-       thing being measured is over in 700ms. Resolves when the opening
-       ends, so it is the settle as well. */
+    /* Caught as the opening starts, then stepped through by hand. This used
+       to watch it play, sampling once per animation frame — but a dropped
+       frame makes one sample span two frames' growth, and the run then reads
+       as a jump: measured here at 53px of a 104px note, against the usual
+       24px, on a page whose animation had not changed. The property being
+       tested belongs to the curve, not to frame delivery, so read the curve
+       itself: pause it and ask for the height at fixed fractions. */
     const climb = await first.evaluate(() => new Promise((done) => {
       const n = document.querySelector('.butterfly-note');
-      const out = [];
       const t0 = performance.now();
-      (function tick() {
-        if (n.hasAttribute('data-intro')) out.push(Math.round(n.getBoundingClientRect().height));
-        if (performance.now() - t0 > 3000 || (out.length && !n.hasAttribute('data-opening'))) done(out);
-        else requestAnimationFrame(tick);
+      (function wait() {
+        const a = n.getAnimations().find((x) => x.animationName === 'bf-note-in');
+        if (a) {
+          a.pause();
+          const dur = a.effect.getTiming().duration;
+          const out = [];
+          for (let i = 0; i <= 12; i++) {
+            a.currentTime = dur * (i / 12);
+            out.push(Math.round(n.getBoundingClientRect().height));
+          }
+          /* finish(), not play(): played from its last frame the animation
+             starts over, and the next check then finds the note still
+             capped mid-opening. This ends it and lets animationend fire. */
+          a.finish();
+          done(out);
+          return;
+        }
+        /* A page with the animation removed never gets one, which is the
+           regression this exists to catch; report the empty sweep. */
+        if (performance.now() - t0 > 8000) { done([]); return; }
+        requestAnimationFrame(wait);
       })();
     }));
-    await first.waitForTimeout(400);
+    /* Past showIntro's own 900ms fallback, so data-opening is gone by here
+       whether animationend fired or not. */
+    await first.waitForTimeout(1100);
 
     const state = () => first.evaluate(() => {
       const n = document.querySelector('.butterfly-note');
@@ -607,10 +629,11 @@ const contrast = (a, b) => {
 
     /* The room opens with the note. It used to fade into a gap that was
        already there, so everything below it jumped its full height in one
-       frame and the note then caught up inside the space. Per-frame: the
-       note's own height has to climb in steps, and no single frame may
-       carry most of the climb — a fade-only animation reads here as one
-       step from nothing to everything. */
+       frame and the note then caught up inside the space. Stepped through
+       the curve: the note's own height has to climb through the middle of
+       its range, and no twelfth of the duration may carry most of the climb
+       — a fade-only animation reads here as one step from nothing to
+       everything, since the box is full size from the first sample. */
     {
       const full = Math.max(...climb, 0);
       const steps = [];
@@ -673,7 +696,20 @@ const contrast = (a, b) => {
     /* It has no timer, so it needs a way out that is not "tap anywhere" —
        that would lose it for most visitors before they read a line. */
     await first.click('.butterfly-note__close');
-    await first.waitForTimeout(900);
+    /* Waited for rather than slept through. The collapse hands off on
+       animationend, but has a 700ms fallback for when that never fires, and
+       the note's visibility transition is delayed another 160ms behind it —
+       so a flat 900ms left 40ms of margin and failed about one run in three
+       on a busy page. This still fails if it never closes; it just stops
+       failing when it closes late. */
+    for (let t = 0; t < 40; t++) {
+      const s = await first.evaluate(() => {
+        const n = document.querySelector('.butterfly-note');
+        return !n.hasAttribute('data-intro') && getComputedStyle(n).visibility === 'hidden';
+      });
+      if (s) break;
+      await first.waitForTimeout(60);
+    }
     const closed = await state();
     !closed.intro && !closed.visible && closed.position === 'absolute'
       ? ok('its close button dismisses it and hands the note back to the popover')
@@ -913,6 +949,99 @@ const contrast = (a, b) => {
     known.size > 5 && asked.length > 0 && missing.length === 0
       ? ok(`all ${asked.length} interest icons resolve (${known.size} in the table)`)
       : bad(`icons not in the table: ${missing.join(', ') || '(table or config did not parse)'}`);
+  }
+
+  /* The wallpaper drifts, and never shows its own edge doing it. The sheet
+     is oversized by --wall-bleed precisely so the travel and scale in the
+     keyframes cannot pull a corner into frame; get that margin wrong and the
+     seam only appears at one end of a 72-second sweep, which is exactly the
+     kind of thing nobody catches by looking. Stepped through the animation
+     by hand rather than waited out. */
+  {
+    const sheet = await page.$('.backdrop__sheet');
+    if (!sheet) {
+      bad('no .backdrop__sheet — the wallpaper has nothing to drift');
+    } else {
+      const frames = await page.evaluate(() => {
+        const sh = document.querySelector('.backdrop__sheet');
+        const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
+        if (!a) return null;
+        const dur = a.effect.getTiming().duration;
+        const out = [];
+        for (let i = 0; i <= 10; i++) {
+          a.pause(); a.currentTime = dur * (i / 10);
+          const r = sh.getBoundingClientRect();
+          out.push([r.left, r.top, r.right, r.bottom]);
+        }
+        a.play();
+        return { out, w: innerWidth, h: innerHeight };
+      });
+      if (!frames) {
+        bad('the wallpaper sheet is not animating (no wall-drift)');
+      } else {
+        const gaps = frames.out.filter(([l, t, r, b]) =>
+          l > 0.5 || t > 0.5 || r < frames.w - 0.5 || b < frames.h - 0.5);
+        const moved = Math.max(...frames.out.map(([l]) => l)) - Math.min(...frames.out.map(([l]) => l));
+        gaps.length === 0
+          ? ok(`wallpaper drifts without exposing an edge (${moved.toFixed(0)}px of travel)`)
+          : bad(`the drifting wallpaper leaves a gap at ${gaps.length} of 11 points in its sweep`);
+
+        /* How much of the wallpaper actually changes, not how far its left
+           edge goes. Those are different numbers and the edge is the wrong
+           one: the keyframes translate the sheet one way and scale it the
+           other, so the two nearly cancel at the boundary. Measured here,
+           the edge moves 3px while a third of the image changes — an edge
+           bar would have passed a drift nobody could see. */
+        if (!PNG) {
+          console.log('  ! pngjs not installed, skipping the drift measurement');
+        } else {
+          await page.addStyleTag({ content:
+            '#card,.toolbar,.foot,.source,.butterfly,.butterfly-note{visibility:hidden!important}' });
+          const at = async (f) => {
+            await page.evaluate((f) => {
+              const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
+              a.pause(); a.currentTime = a.effect.getTiming().duration * f;
+            }, f);
+            await page.waitForTimeout(220);
+            return PNG.sync.read(await page.screenshot());
+          };
+          const a = await at(0), b = await at(1);
+          let n = 0;
+          for (let i = 0; i < a.data.length; i += 4) {
+            if (Math.abs(a.data[i] - b.data[i]) + Math.abs(a.data[i + 1] - b.data[i + 1])
+              + Math.abs(a.data[i + 2] - b.data[i + 2]) > 6) n++;
+          }
+          const pct = n / (a.width * a.height) * 100;
+          pct > 5
+            ? ok(`the wallpaper visibly moves (${pct.toFixed(0)}% of it changes across the sweep)`)
+            : bad(`the wallpaper barely drifts: only ${pct.toFixed(1)}% of it changes end to end`);
+          await page.evaluate(() => {
+            const a = document.getAnimations().find((x) => x.animationName === 'wall-drift');
+            if (a) a.play();
+          });
+          await page.reload();
+          await page.waitForTimeout(2200);
+        }
+      }
+    }
+  }
+
+  /* Still for a reader who asked for less motion. */
+  {
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });
+    const rm = await ctx.newPage();
+    await rm.goto(PAGE);
+    await rm.waitForSelector('.backdrop__sheet');
+    await rm.waitForTimeout(500);
+    const still = await rm.evaluate(() => {
+      const sh = document.querySelector('.backdrop__sheet');
+      return { anim: getComputedStyle(sh).animationName,
+               running: document.getAnimations().filter((a) => a.animationName === 'wall-drift').length };
+    });
+    still.anim === 'none' && still.running === 0
+      ? ok('reduced motion: the wallpaper holds still')
+      : bad(`reduced motion: wallpaper animation is "${still.anim}" (${still.running} running)`);
+    await ctx.close();
   }
 
   /* The interest walk plays once and then stops. It used to loop, which was

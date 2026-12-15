@@ -13,7 +13,8 @@ dependencies, no tracking — just three files you can drop on any static host.
   capsule controls and springy presses
 - **Typed tagline** that cycles through as many phrases as you like, with a
   blinking cursor and smart backspacing
-- **Animated backdrop** — an iOS-style colour mesh with drifting bokeh
+- **Drifting wallpaper** — a vector backdrop that slowly pans and scales,
+  over an iOS-style colour mesh with bokeh as the no-image fallback
 - **A butterfly** that flies in once and perches on the last letter of your
   highlighted first name, with a note behind it explaining why it is there
 - **Spinning gradient ring** around your avatar
@@ -50,8 +51,8 @@ dependencies, no tracking — just three files you can drop on any static host.
 | `favicons/` | Tab icon, shared with blog.kiarashs.ir. |
 | `og.jpg` | 1200×630 social preview card. |
 | `qr.svg` | QR code for the site, shown in the toolbar's QR panel. |
-| `wallpaper.webp` | Background, light theme. |
-| `wallpaper-night.webp` | Background, dark theme. |
+| `wallpaper.svg` | Background, light theme. |
+| `wallpaper-night.svg` | Background, dark theme. |
 | `CNAME` | Custom domain for GitHub Pages. |
 | `scripts/checks.js` | Optional dev tooling — see [Checks](#checks). |
 | `README.md` | This file. |
@@ -538,55 +539,99 @@ won't do it for you.
 
 ### The wallpaper
 
-The shipped one is drawn, not photographed, in a **Golden Gate** palette:
-international orange for the span, low sun through fog, washed morning blue,
-and the bay. Light reads as fog burning off; dark as dusk over the water.
+The shipped pair is **Fluent Web** — abstract ribbons and a sphere arc over a
+starfield, as `wallpaper-night.svg` (dark) and `wallpaper.svg` (light). Both
+are **vector**, which is the whole reason they suit this page: the artwork is
+long hairline curves, and a sheet of glass can only visibly bend an *edge*.
+Those curves run behind the link rows and bend through them.
 
-Its four colours (`--wall-span`, `--wall-haze`, `--wall-sky`, `--wall-water`)
-are deliberately **independent of `accentFrom` / `accentTo`**. The accent
-belongs to your name and the featured row; tying the sky to it means one can
-never change without the other.
+`wallpaper.svg` is derived from the dark one rather than drawn separately.
+A naive lightness inversion does not work — the artwork is bright marks on a
+dark field, so inverting leaves a near-blank grey. What works is preserving
+each mark's *deviation* from its field and flipping the direction, so the
+sphere arc, the rays and the starfield stay legible as dark marks on a light
+field. The transform is in the commit history if you need to redo it.
 
-#### Using a photograph instead
+They gzip to about **9 KB each**, which is less than a tenth of the WebP
+photographs they replaced, and they do not pixelate on a 6K display.
+
+Behind them, the drawn mesh remains as the fallback for `wallpaper` being
+unset, in a Golden Gate palette: international orange for the span, low sun
+through fog, washed morning blue, and the bay. Its four colours
+(`--wall-span`, `--wall-haze`, `--wall-sky`, `--wall-water`) are deliberately
+**independent of `accentFrom` / `accentTo`**. The accent belongs to your name
+and the featured row; tying the sky to it means one can never change without
+the other.
+
+#### The drift
+
+The wallpaper is never quite still. It rides its own layer, `.backdrop__sheet`,
+which very slowly pans and scales:
+
+| | |
+|---|---|
+| `--wall-drift` | `72s` for one sweep, so there and back is 144s |
+| `--wall-bleed` | `6%` of oversize on every side |
+
+Two things about it are deliberate. It is a **transform on one element the
+compositor owns**, not an animated `background-position`, which would repaint
+the full viewport every frame. And the layer is oversized by `--wall-bleed`
+precisely so the travel plus the 1.00-to-1.05 scale can never pull an edge
+into frame; get that margin wrong and the seam appears at one end of a
+72-second sweep, which nobody catches by looking. `scripts/checks.js` steps
+the animation by hand and asserts the sheet still covers the viewport at
+eleven points. It holds still under `prefers-reduced-motion`.
+
+Do not judge the drift by how far the sheet's edge travels. The keyframes
+translate one way and scale the other, so the two nearly cancel at the
+boundary: measured, the left edge moves **3px** while **29-33% of the
+wallpaper changes** end to end. The check measures the pixels, not the edge.
+
+#### Using your own image instead
 
 ```js
 theme: {
-  wallpaper: "wallpaper.jpg",
-  wallpaperDark: "wallpaper-night.jpg",   // optional, falls back to `wallpaper`
+  wallpaper: "wallpaper.svg",
+  wallpaperDark: "wallpaper-night.svg",   // optional, falls back to `wallpaper`
   wallpaperScrim: 0.82,                   // 0-1, the veil over it
 }
 ```
 
-The photo replaces the drawn mesh, the drawn bokeh switches off (a photograph
-brings its own), and the vignette becomes a flat scrim. That scrim is not
-decoration: a photograph behind 13px body text is where this page's contrast
+Any raster format works too — the shipped pair is simply vector.
+
+The image replaces the drawn mesh, the drawn bokeh switches off (an image
+brings its own edges), and the vignette becomes a flat scrim. That scrim is
+not decoration: an image behind 13px body text is where this page's contrast
 gets spent, and `scripts/checks.js` is the arbiter — measured here, a busy
-image at photo strength took light to 4.14:1, under AA.
+*photograph* at full strength took light to 4.14:1, under AA.
 
 `wallpaperScrim` overrides **both** themes, so it is normally left unset.
 The shipped default is `0` in both: no veil, the wallpaper at full strength.
 
-That is a choice with a price, and it is paid somewhere else. With no veil,
-light's footer sits straight on the image and falls to **2.87:1**. It is back
-over AA by splitting the cost two ways — the card is a little less clear
-(`--pane` 0.26 to 0.36) and the muted ink a little darker (`#3e4360` to
-`#2a2f4a`) — rather than paying it all in one place. Either lever alone would
-have worked: ink at `#1d2138` reaches 4.71 but flattens the gap between a
-label and its description, and `--pane` at 0.55 reaches 4.91 but undoes most
-of the clear glass. Dark needs none of this; it measures 6.23 unveiled,
-because its pale ink only gains where the image brightens.
+**How much that costs depends entirely on the artwork, and the history here
+is the argument for measuring rather than reasoning.** Under the Golden Gate
+photographs at scrim 0, light's footer sat straight on the image and fell to
+**2.87:1**; getting it back over AA cost a less clear card (`--pane` 0.26 to
+0.36) *and* darker muted ink (`#3e4360` to `#2a2f4a`), split so neither lever
+had to pay it alone.
 
-If you raise the scrim again, you can give those two back.
+Fluent Web is calm enough to need only half of that. The card is back at
+**0.26**, because measured against this wallpaper light's worst reading moves
+only 5.72 to 5.61 across `--pane` 0.36 to 0.22 — the binding spot is not on
+the card at all. The darker ink **is** still doing work and cannot be given
+back: restore `#3e4360` and light falls to 4.62, with 0.12 to spare.
 
-Re-encode anything you drop in. The shipped files started as 6016x4147 PNGs
-at ~17 MB each; at 3200px wide and WebP q90 they are 55 KB and 49 KB, because
-smooth gradient artwork compresses extremely well. Shipping the originals
-would have made the wallpaper 99.7% of the page weight.
+Re-encode any raster image you drop in. The Golden Gate pair started as
+6016x4147 PNGs at ~17 MB each; at 3200px wide and WebP q90 they were 55 KB
+and 49 KB. Shipping the originals would have made the wallpaper 99.7% of the
+page weight. The SVGs sidestep this — 9 KB gzipped each, at any resolution.
 
-**On rights:** these two are Apple's macOS Golden Gate wallpapers, and they
-are here at the repository owner's decision. No licence accompanies them.
-If you are forking this, replace them with artwork you have the right to
-publish rather than inheriting that choice.
+**On rights:** the dark wallpaper is Microsoft's Fluent Web artwork, supplied
+by the repository owner and here at their decision; the light one is derived
+from it. No licence accompanies either. If you are forking this, replace them
+with artwork you have the right to publish rather than inheriting that
+choice. (The Golden Gate pair this replaced was Apple's, and carried the same
+caveat.)
 
 #### How the drawn one is built
 
