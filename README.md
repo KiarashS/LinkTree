@@ -107,71 +107,63 @@ changing `accentFrom` / `accentTo` still flows through.
 
 ### The avatar
 
-Three things here were decided by measuring rather than by eye, and one of
-them was a bug the page had been working around in the artwork.
+**The frame takes its shape from the photo, so none of it is cropped.**
+`.avatar-ring` has no `aspect-ratio` and no height; `.avatar` is `width: 100%`
+and `height: auto`. Whatever photo `config.js` points at, the frame becomes
+that shape and `object-fit: cover` has nothing to crop. Corners come from
+`--radius`, the same 22px the link rows use.
 
-**It is square because the CSS says so, not because the file is.** `.avatar`
-used to be `width: 100%; height: 100%`, but a percentage height does not
-resolve on a centred grid item, so the box fell back to the *image's* own
-aspect ratio. With a square file that happens to be a circle. Serve an
-ordinary portrait and it came out `102x150` — an ellipse hanging out of the
-ring. The shipped `avatar.jpg` had **53px of pure black down each side**,
-which is exactly what letterboxing a 218x324 portrait into a square looks
-like, so the bug had been papered over in the photo rather than fixed. It is
-`aspect-ratio: 1 / 1` now and `object-fit: cover` does the work it was always
-meant to. Drop in any shape of photo.
+That is the third framing this has had, and the first two are worth keeping
+written down, because both were attempts to answer a question that should not
+have been asked at all -- *which part of the photo do we throw away?*
 
-**Give it a square photo anyway.** Fixing the box does not fix the framing:
-`cover` fills a square from whatever it is given, so a portrait keeps the
-circle intact and loses its top and bottom instead. With the 218x324 crop the
-circle showed source rows **53 to 271** — the hair starts at 22 and the tie
-knot at 222, so the top of the head was cut off and the tie was clipped at
-the rim.
+The frame was a **circle**. A circle can only show a portrait by cropping it,
+and `.avatar` had `width: 100%; height: 100%`, which does not resolve on a
+centred grid item: the box fell back to the image's own ratio, so the avatar
+was round only because the file happened to be square. The file was square
+because it shipped with **53px of pure black down each side** -- a 218x324
+portrait letterboxed by hand, papering over the bug in the artwork.
 
-A square crop cannot fix that either: the content needed is about 290px tall
-and the photo is only 218 wide. So `avatar.jpg` is **padded** out to 290x290
-by extending its own background sideways:
+Trimming the bars and squaring the box made it a real circle, and the circle
+then showed source **rows 53 to 271**. The hair starts at row 22 and the tie
+knot at 222, so the top of the head was cut and the tie clipped at the rim.
+No crop could fix that -- the content needed is about 290px tall and the
+photo is 214 wide -- so the photo was **padded** out to 290x290 by extending
+its own backdrop sideways. ImageMagick's `-virtual-pixel Edge` does that by
+repeating the frame's edge column, which is seamless right up until the edge
+pixel stops being backdrop: the suit reaches the left edge at row 220 and the
+right at 223, and from there down the shoulder was smeared 38px out to the
+rim as a flat slab with a dead-straight top. Two horizontal bands across the
+shoulders. Filling the padding with backdrop instead removed the bands and
+left the shoulders stopping short of the rim beside invented pixels, which
+was no better.
+
+So the photo now ships as photographed, 214x324, with only those black bars
+trimmed:
 
 ```sh
-# trim the letterbox and the 1-2px dark hairline just inside it
-convert original.jpg -crop 214x324+55+0 +repage clean.jpg
-# keep rows 7..296 — the whole head and the tie — and pad that to a square
-python3 scripts/pad-avatar.py clean.jpg avatar.jpg 7:290
+convert original.jpg -crop 214x324+55+0 +repage -strip -quality 86 avatar.jpg
 ```
 
-**Do not pad with `-virtual-pixel Edge`.** That was the first attempt, and it
-repeats the frame's edge column outward — seamless only while the edge pixel
-is backdrop. The suit reaches the left edge at row 220 and the right at 223,
-so from there down it smeared the shoulder out to the rim as a flat slab with
-a dead-straight top: two horizontal bands across the shoulders.
+The `+55` rather than `+53` also drops a 1-2px dark hairline just inside the
+bars. Nothing else is done to it.
 
-`pad-avatar.py` fills the padding with the **backdrop alone**, taking each
-row's colour from the photo's own edge and, below the row where the shoulder
-blocks it, carrying the last clean colour on. The shoulder then stops short of
-the rim with backdrop beside it, which is what the shot would have looked like
-taken wider. Two other repairs were rendered and rejected: feathering the
-shoulder into the backdrop reads as a smudge, and shearing the replicated
-column down the shoulder's own slope (measured at 0.56 rows per pixel on the
-left, 0.46 on the right) keeps the shoulder but paints it flat and dark.
+Two things follow. The face is **35% larger** than the circle showed it
+(55px against 41px at a 108px frame), because none of the frame is spent on
+backdrop beside the head. And the profile is about 50px taller, which is the
+real cost: the first link sits at 480px on a 390px-wide screen against 451px
+before.
 
-290 is the tightest square that holds both, so the face stays as large as it
-can. The circle's geometry is what forces it: the head is ~116px wide, and
-for its top not to be clipped it has to sit where the circle is still at
-least that wide, which pins the headroom. 300 and 324 were rendered too —
-they show a little more tie and a visibly smaller face.
+`checks.js` holds both halves, and neither can be satisfied by cropping: a
+deliberately tall source must render at its own ratio and inside the ring,
+and so must the photo that actually ships. Revert the box to
+`aspect-ratio: 1 / 1` and they report *"a 60x140 portrait renders 88x88 --
+133% off its own ratio"* and *"the shipped photo is 214x324 but renders
+102x102 -- 51% off, so cover is cropping it"*.
 
-`checks.js` holds all three halves: a deliberately tall source must still
-render square and inside the ring, the shipped photo must itself be square,
-and its padding must be backdrop rather than a smeared edge. The second one
-reports what a non-square file would cost — the un-padded portrait gives
-*"cover will crop 34% off its top and bottom, and the framing goes with it"*.
-
-The third looks for the right signature. A step from backdrop to suit is not
-itself the fault — a real shoulder makes one — so what it looks for is that
-the step lands on the **same row in column after column**, which a
-photographed shoulder never does. On the replicated file it reports *"the
-avatar's outer columns step at row 212 in 30 of them at once"*; on the fixed
-one, no step at all.
+The initials fallback keeps `aspect-ratio: 3 / 4` of its own, since it has no
+photo to take a shape from and the frame should not jump between the two
+states.
 
 **The size tracks the viewport.** `clamp(84px, 24vw, 108px)`, where a
 constant 108px used to be the one part of the profile that did not scale —

@@ -655,8 +655,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
      beside a wrapping name the avatar stops carrying the block. The point
      here is the absolute size on a small screen, not the ratio. */
   width: clamp(84px, 24vw, 108px);
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
+  /* No aspect-ratio, and no height: the frame takes its shape from the photo
+     inside it. That is the whole point of this block -- a circle, or any
+     fixed shape, can only show a portrait by cropping it, and every attempt
+     to choose WHAT to crop was wrong: first the top of the head and the tie,
+     then the shoulders. Letting the frame follow the photo crops nothing and
+     invents nothing, whatever photo is configured. */
+  height: auto;
+  /* The link rows' radius, so the frame belongs to the same page. */
+  --avatar-radius: var(--radius);
+  border-radius: var(--avatar-radius);
   display: grid;
   place-items: center;
   padding: 3px;
@@ -667,17 +675,18 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 @property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes spin { to { --spin: 360deg; } }
-/* Fallback for engines without @property: rotate the element itself. */
+/* Engines without @property cannot animate the angle, and the old fallback --
+   rotate the element and counter-rotate its child -- only ever worked because
+   the frame was a circle. On a rounded rectangle it tilts the photo. They get
+   a still gradient instead. */
 @supports not (background: conic-gradient(from var(--spin, 0deg), red, blue)) {
-  .avatar-ring { animation: spin-el 6s linear infinite; }
-  .avatar-ring > * { animation: spin-el 6s linear infinite reverse; }
-  @keyframes spin-el { to { transform: rotate(360deg); } }
+  .avatar-ring { animation: none; }
 }
 .avatar-ring::after {
   content: "";
   position: absolute;
   inset: -8px;
-  border-radius: 50%;
+  border-radius: calc(var(--avatar-radius) + 8px);
   background: inherit;
   filter: blur(18px);
   /* This used to breathe between .45 and .75 on a 3.6s loop, for ever. It
@@ -697,17 +706,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 
 .avatar {
-  /* aspect-ratio, not height: 100%. A percentage height does not resolve on
-     a centred grid item, so the box fell back to the image's own aspect
-     ratio — and the avatar was a circle only because avatar.jpg happened to
-     be square. An ordinary portrait came out 102x150, an ellipse hanging
-     out of the ring. That is almost certainly why the file arrived with
-     53px of pure black down each side: letterboxing it to a square was the
-     workaround. The bars are cropped off now and this is the actual fix. */
+  /* width and height only, so the box is the photo's own shape and `cover`
+     has nothing to crop. The file is the photograph as taken, with only the
+     black letterbox bars it arrived with trimmed off -- no padding, no
+     synthesised pixels. */
   width: 100%;
   height: auto;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
+  border-radius: calc(var(--avatar-radius) - 3px);
   object-fit: cover;
   display: block;
   background: var(--bg-deep);
@@ -716,9 +721,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 .avatar-ring:hover .avatar { transform: scale(1.05); }
 .avatar-fallback {
+  /* The initials have no photo to take a shape from, so they keep one of
+     their own -- the proportions of a portrait, so the frame does not jump
+     between the two states. */
   width: 100%; height: auto;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
+  aspect-ratio: 3 / 4;
+  border-radius: calc(var(--avatar-radius) - 3px);
   display: grid; place-items: center;
   /* 37% of the ring, the proportion 40px held at 108px, tracked through the
      ring's own clamp so the initial does not stay huge on a small screen. */
@@ -2224,8 +2232,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
     var i = 0;
     var delay = function () { return 'style="--delay:' + (i++ * step) + 'ms"'; };
 
+    /* width/height are only the box to reserve before the photo decodes, so
+       the profile does not jump as it arrives; the real ratio takes over the
+       moment it does. They are the shipped photo's own size — a 3:4 portrait
+       is the right guess for any head-and-shoulders shot, and a photo of
+       another shape corrects itself on load. */
     var avatar = profile.avatar
-      ? '<img class="avatar" src="' + esc(profile.avatar) + '" alt="" width="108" height="108" ' +
+      ? '<img class="avatar" src="' + esc(profile.avatar) + '" alt="" width="214" height="324" ' +
         'onerror="this.outerHTML=&quot;<div class=\\&quot;avatar-fallback\\&quot;>' +
         esc(profile.initials || (profile.name || '?').charAt(0)) + '</div>&quot;">'
       : '<div class="avatar-fallback">' + esc(profile.initials || (profile.name || '?').charAt(0)) + '</div>';

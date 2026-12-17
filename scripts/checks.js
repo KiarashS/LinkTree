@@ -1221,19 +1221,17 @@ const contrast = (a, b) => {
       : bad('<html> has no data-wallpaper — the wallpaper waits for config.js again');
   }
 
-  /* The avatar stays a circle whatever shape the photo is.
+  /* Whatever shape the photo is, all of it is on screen.
 
-     This one is here because the page passed every check while being unable
-     to accept an ordinary portrait. `.avatar` had width:100% and height:100%,
-     but a percentage height does not resolve on a centred grid item, so the
-     box fell back to the image's own aspect ratio — and it was a circle only
-     because avatar.jpg happened to be square. A 218x324 portrait came out
-     102x150, an ellipse hanging out of the ring. The shipped file had 53px
-     of pure black down each side, which is what letterboxing a portrait into
-     a square looks like, so the bug had already been worked around once in
-     the artwork rather than fixed in the CSS.
+     The frame was a circle for a long time, and a circle can only show a
+     portrait by cropping it. Every attempt to choose what to lose was wrong:
+     first the top of the head and the tie, then — once the file was padded
+     out to a square — the shoulders, which came out cut off and bordered by
+     invented pixels. The frame takes its shape from the photo now, so there
+     is nothing to choose and nothing to invent.
 
-     A square source cannot catch this, so serve a deliberately tall one. */
+     A source the same shape as the shipped one cannot catch a regression
+     here, so serve a deliberately different one. */
   {
     /* A real 60x140 PNG. The img carries an onerror that swaps itself for
        the initials, so a source the decoder rejects does not fail this check
@@ -1264,121 +1262,54 @@ const contrast = (a, b) => {
       if (!i) return null;
       const r = i.getBoundingClientRect();
       const g = document.querySelector('.avatar-ring').getBoundingClientRect();
-      return { w: r.width, h: r.height, natural: i.naturalWidth + 'x' + i.naturalHeight,
-               spill: Math.round(Math.max(r.bottom - g.bottom, r.right - g.right)) };
+      return { w: r.width, h: r.height, nw: i.naturalWidth, nh: i.naturalHeight,
+               spill: Math.round(Math.max(r.bottom - g.bottom, r.right - g.right,
+                                          g.top - r.top, g.left - r.left)) };
     });
     if (!shape) {
       bad('the tall source did not decode — the img fell back to the initials, so this check saw nothing');
     } else {
-      const off = Math.abs(shape.w - shape.h);
-      off <= 1 && shape.spill <= 1
-        ? ok(`a ${shape.natural} portrait still renders square (${Math.round(shape.w)}px, inside the ring)`)
-        : bad(`a ${shape.natural} portrait renders ${Math.round(shape.w)}x${Math.round(shape.h)}` +
+      const want = shape.nw / shape.nh;
+      const got = shape.w / shape.h;
+      /* The 2px border on .avatar is inside its box, so the drawn ratio is a
+         fraction off the source's; 3% is loose enough for that and far
+         tighter than any crop would be. */
+      const off = Math.abs(got - want) / want;
+      const size = `${Math.round(shape.w)}x${Math.round(shape.h)}`;
+      off <= 0.03 && shape.spill <= 1
+        ? ok(`a ${shape.nw}x${shape.nh} portrait renders ${size} — its own shape, ` +
+             'so none of it is cropped')
+        : bad(`a ${shape.nw}x${shape.nh} portrait renders ${size}` +
               (shape.spill > 1 ? `, ${shape.spill}px outside the ring` : '') +
-              ' — the box is taking the image\'s aspect ratio, not its own');
+              ` — ${Math.round(off * 100)}% off its own ratio, so the frame is ` +
+              'cropping it; the frame should take its shape from the photo');
     }
     await av.close();
     await ctx.close();
   }
 
-  /* The check above says the BOX survives any photo. This one says the photo
-     itself is not being cropped.
-
-     object-fit: cover fills a square box from whatever it is given, so a
-     portrait keeps the circle intact and quietly loses its top and bottom
-     instead. That is how the head and the tie went missing: the file was a
-     218x324 portrait, the circle showed rows 53 to 271, and the hair and the
-     knot were both outside it. The fix was to pad the photo out to a square
-     by extending its own background, so the circle shows all of it.
-
-     A square source makes cover a no-op, which is the state to hold. */
+  /* The check above serves its own photo. This one says the same of the one
+     that actually ships, and it is the measurement that matters: the frame
+     and the file are set independently, so either could drift. */
   {
-    const src = await page.evaluate(() => {
+    const real = await page.evaluate(() => {
       const i = document.querySelector('.avatar');
-      return i ? { w: i.naturalWidth, h: i.naturalHeight } : null;
+      if (!i || !i.naturalWidth) return null;
+      const r = i.getBoundingClientRect();
+      return { nw: i.naturalWidth, nh: i.naturalHeight, w: r.width, h: r.height };
     });
-    if (!src || !src.w) {
+    if (!real) {
       bad('could not read the avatar\'s natural size — is it rendering as initials?');
     } else {
-      const lost = Math.round(100 * Math.abs(src.w - src.h) / Math.max(src.w, src.h));
-      lost <= 1
-        ? ok(`the avatar is square (${src.w}x${src.h}), so the circle shows all of it`)
-        : bad(`the avatar is ${src.w}x${src.h} — cover will crop ${lost}% off its ` +
-              (src.h > src.w ? 'top and bottom' : 'sides') +
-              ', and the framing goes with it; pad it to a square instead');
-    }
-  }
-
-  /* ...and the padding that made it square is backdrop, not smeared photo.
-
-     The first square was built with `-virtual-pixel Edge`, which fills the
-     padding by repeating the frame's edge column outward. That is seamless
-     while the edge pixel is backdrop, and wrong the moment it is not: the
-     suit reaches the left edge at row 220 and the right at 223, so from
-     there down a dark slab 38px wide ran out to the rim on both sides,
-     with a dead-flat top. It read as two horizontal bands across the
-     shoulders, and nothing here could see it.
-
-     The signature of a replicated band is not the step itself — a real
-     shoulder makes one too — but that the step lands on the SAME ROW in
-     column after column, which a photographed shoulder never does: this
-     one descends about half a row per pixel outward. So that is what this
-     looks for.
-
-     Decoding happens from a data: URL rather than the file, because a
-     canvas that has drawn a file:// image refuses getImageData. */
-  {
-    const avatarFile = path.resolve(__dirname, '..', 'avatar.jpg');
-    const band = fs.existsSync(avatarFile)
-      ? await page.evaluate(async (b64) => {
-          const img = new Image();
-          img.src = 'data:image/jpeg;base64,' + b64;
-          await img.decode();
-          const w = img.naturalWidth, h = img.naturalHeight;
-          const c = document.createElement('canvas');
-          c.width = w; c.height = h;
-          c.getContext('2d').drawImage(img, 0, 0);
-          const d = c.getContext('2d').getImageData(0, 0, w, h).data;
-          const lum = (x, y) => {
-            const i = (y * w + x) << 2;
-            return (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
-          };
-          /* The row of the sharpest vertical step in a column, and its size. */
-          const step = (x) => {
-            let best = 0, at = -1;
-            for (let y = 10; y < h - 11; y++) {
-              const v = Math.abs(lum(x, y + 1) - lum(x, y));
-              if (v > best) { best = v; at = y; }
-            }
-            return { at, size: best };
-          };
-          const K = Math.min(30, Math.floor(w / 6));
-          const cols = [];
-          for (let i = 0; i < K; i++) cols.push(step(i), step(w - 1 - i));
-          const hard = cols.filter((s) => s.size > 60);
-          /* How many of those share a row with another, give or take one. */
-          const rows = {};
-          for (const s of hard) rows[s.at] = (rows[s.at] || 0) + 1;
-          let flat = 0, atRow = -1;
-          for (const r of Object.keys(rows).map(Number)) {
-            const n = (rows[r - 1] || 0) + rows[r] + (rows[r + 1] || 0);
-            if (n > flat) { flat = n; atRow = r; }
-          }
-          return { w, h, hard: hard.length, flat, atRow };
-        }, fs.readFileSync(avatarFile).toString('base64'))
-      : null;
-
-    if (!band) {
-      bad('avatar.jpg is missing, so its padding could not be checked');
-    } else if (band.flat >= 20) {
-      bad(`the avatar's outer columns step at row ${band.atRow} in ${band.flat} ` +
-          'of them at once — that is the frame\'s edge pixel being repeated ' +
-          'sideways, and it paints a flat band across the shoulders; fill the ' +
-          'padding with the photo\'s own backdrop instead');
-    } else {
-      ok(`the avatar's padding is backdrop, not a smeared edge ` +
-         `(${band.hard} hard steps in its outer columns, none shared by more ` +
-         `than ${band.flat})`);
+      const want = real.nw / real.nh;
+      const off = Math.abs(real.w / real.h - want) / want;
+      const lost = Math.round(off * 100);
+      off <= 0.03
+        ? ok(`the shipped photo (${real.nw}x${real.nh}) renders at its own shape, ` +
+             'so all of it is on screen')
+        : bad(`the shipped photo is ${real.nw}x${real.nh} but renders ` +
+              `${Math.round(real.w)}x${Math.round(real.h)} — ${lost}% off, so cover is ` +
+              'cropping it');
     }
   }
 
