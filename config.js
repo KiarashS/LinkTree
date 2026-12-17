@@ -52,6 +52,15 @@ window.LINKTREE_CONFIG = {
     ],
     // Any image URL. This one is pulled straight from your GitHub avatar.
     avatar: "avatar.jpg",
+    // "rectangle" (the default) or "circle".
+    //
+    // A rectangle frame takes its shape from the photo, so all of the photo
+    // is on screen whatever shape it is. A circle has a shape of its own and
+    // crops the photo to a square to fit it: for the 214x324 portrait that
+    // ships here, that is rows 55 to 269 of 324 — the top of the head and
+    // the tie both fall outside it. Choose "circle" only with a photo that
+    // is already square, or one with room to spare at the top and bottom.
+    avatarShape: "rectangle",
     // Shown while the avatar loads, or if it fails to load.
     initials: "K",
     // Small pill under your name. Set to "" to hide.

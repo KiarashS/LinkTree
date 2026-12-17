@@ -554,6 +554,47 @@ const contrast = (a, b) => {
     }
   }
 
+  /* profile.avatarShape actually switches the frame.
+
+     Two settings that both need to work, and the rectangle is the one the
+     page ships with, so only serving a changed config can test the other.
+     "circle" is matched case-insensitively and anything unrecognised falls
+     back to the rectangle, which is the safe side: an unknown value should
+     show the whole photo, not crop it. */
+  {
+    const cfg = fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8');
+    const seen = {};
+    for (const value of ['rectangle', 'circle', 'CIRCLE', 'squircle']) {
+      const ctx = await browser.newContext({ viewport: { width: 900, height: 1200 } });
+      const sh = await ctx.newPage();
+      await sh.route('**/config.js', (r) => r.fulfill({
+        contentType: 'application/javascript',
+        body: cfg.replace(/avatarShape:\s*"[^"]*"/, `avatarShape: "${value}"`) }));
+      await sh.goto(PAGE);
+      await sh.waitForSelector('.avatar', { state: 'attached', timeout: 10000 });
+      await sh.waitForTimeout(900);
+      seen[value] = await sh.evaluate(() => {
+        const r = document.querySelector('.avatar').getBoundingClientRect();
+        return { square: Math.abs(r.width - r.height) <= 1,
+                 attr: document.documentElement.getAttribute('data-avatar') };
+      });
+      await sh.close();
+      await ctx.close();
+    }
+    const faults = [];
+    if (seen.circle.attr !== 'circle' || !seen.circle.square)
+      faults.push('"circle" left the frame at the photo\'s own shape');
+    if (seen.CIRCLE.attr !== 'circle' || !seen.CIRCLE.square)
+      faults.push('"CIRCLE" was not matched — the value should be case-insensitive');
+    if (seen.rectangle.attr || seen.rectangle.square)
+      faults.push('"rectangle" came out square');
+    if (seen.squircle.attr || seen.squircle.square)
+      faults.push('an unrecognised value cropped the photo instead of falling back to the rectangle');
+    faults.length === 0
+      ? ok('profile.avatarShape switches the frame between the photo\'s shape and a circle')
+      : bad('profile.avatarShape: ' + faults.join('; '));
+  }
+
   /* Both checks below need a butterfly that has stopped moving, and "state is
      resting" is not that: resting is set when it touches down, and the intro
      note then grows underneath and pushes the layout for another ~600ms. A
@@ -621,8 +662,16 @@ const contrast = (a, b) => {
       const geom = await p3.evaluate(() => {
         const ring = document.querySelector('.avatar-ring').getBoundingClientRect();
         const bf = document.querySelector('.butterfly').getBoundingClientRect();
-        const r = parseFloat(getComputedStyle(document.querySelector('.avatar-ring'))
-                             .borderTopLeftRadius);
+        /* A circle frame reports "50%", and parseFloat would read that as
+           50px. Resolve it, and cap it at half the shorter side -- at which
+           point the rounded rectangle IS the circle, so one formula serves
+           both shapes. */
+        const raw = getComputedStyle(document.querySelector('.avatar-ring'))
+                      .borderTopLeftRadius;
+        const r = Math.min(raw.endsWith('%')
+                             ? ring.width * parseFloat(raw) / 100
+                             : parseFloat(raw),
+                           Math.min(ring.width, ring.height) / 2);
         const pad = 34;
         return { ring: [ring.left, ring.top, ring.right, ring.bottom], radius: r,
           clip: { x: Math.round(Math.min(ring.left, bf.left) - pad),
@@ -1425,26 +1474,28 @@ const contrast = (a, b) => {
       const r = i.getBoundingClientRect();
       const g = document.querySelector('.avatar-ring').getBoundingClientRect();
       return { w: r.width, h: r.height, nw: i.naturalWidth, nh: i.naturalHeight,
+               circle: document.documentElement.getAttribute('data-avatar') === 'circle',
                spill: Math.round(Math.max(r.bottom - g.bottom, r.right - g.right,
                                           g.top - r.top, g.left - r.left)) };
     });
     if (!shape) {
       bad('the tall source did not decode — the img fell back to the initials, so this check saw nothing');
     } else {
-      const want = shape.nw / shape.nh;
-      const got = shape.w / shape.h;
       /* The 2px border on .avatar is inside its box, so the drawn ratio is a
-         fraction off the source's; 3% is loose enough for that and far
-         tighter than any crop would be. */
-      const off = Math.abs(got - want) / want;
+         fraction off whatever it is meant to be; 3% is loose enough for that
+         and far tighter than any crop would be. */
+      const want = shape.circle ? 1 : shape.nw / shape.nh;
+      const off = Math.abs(shape.w / shape.h - want) / want;
       const size = `${Math.round(shape.w)}x${Math.round(shape.h)}`;
+      const asked = shape.circle ? 'a circle, which it was asked for' : 'its own shape';
       off <= 0.03 && shape.spill <= 1
-        ? ok(`a ${shape.nw}x${shape.nh} portrait renders ${size} — its own shape, ` +
-             'so none of it is cropped')
+        ? ok(`a ${shape.nw}x${shape.nh} portrait renders ${size} — ${asked}`)
         : bad(`a ${shape.nw}x${shape.nh} portrait renders ${size}` +
               (shape.spill > 1 ? `, ${shape.spill}px outside the ring` : '') +
-              ` — ${Math.round(off * 100)}% off its own ratio, so the frame is ` +
-              'cropping it; the frame should take its shape from the photo');
+              ` — ${Math.round(off * 100)}% off the ` +
+              (shape.circle ? 'square a circle frame needs' :
+               'photo\'s own ratio, so the frame is cropping it; the frame should ' +
+               'take its shape from the photo'));
     }
     await av.close();
     await ctx.close();
@@ -1458,10 +1509,21 @@ const contrast = (a, b) => {
       const i = document.querySelector('.avatar');
       if (!i || !i.naturalWidth) return null;
       const r = i.getBoundingClientRect();
-      return { nw: i.naturalWidth, nh: i.naturalHeight, w: r.width, h: r.height };
+      return { nw: i.naturalWidth, nh: i.naturalHeight, w: r.width, h: r.height,
+               circle: document.documentElement.getAttribute('data-avatar') === 'circle' };
     });
     if (!real) {
       bad('could not read the avatar\'s natural size — is it rendering as initials?');
+    } else if (real.circle) {
+      /* profile.avatarShape is "circle", so cropping is what was asked for.
+         Say what it costs rather than calling it a fault. */
+      const kept = Math.min(real.nw, real.nh) / Math.max(real.nw, real.nh);
+      const off = Math.abs(real.w / real.h - 1);
+      off <= 0.03
+        ? ok(`the frame is a circle, as configured, showing ${Math.round(kept * 100)}% ` +
+             `of the ${real.nw}x${real.nh} photo`)
+        : bad(`the frame is configured as a circle but renders ` +
+              `${Math.round(real.w)}x${Math.round(real.h)}, which is not square`);
     } else {
       const want = real.nw / real.nh;
       const off = Math.abs(real.w / real.h - want) / want;

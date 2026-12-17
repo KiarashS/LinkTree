@@ -113,9 +113,32 @@ and `height: auto`. Whatever photo `config.js` points at, the frame becomes
 that shape and `object-fit: cover` has nothing to crop. Corners come from
 `--radius`, the same 22px the link rows use.
 
-That is the third framing this has had, and the first two are worth keeping
-written down, because both were attempts to answer a question that should not
-have been asked at all -- *which part of the photo do we throw away?*
+**`profile.avatarShape` chooses between that and a circle**, and defaults to
+`"rectangle"`. `"circle"` (matched case-insensitively; anything else falls
+back to the photo's own shape) puts `data-avatar="circle"` on `<html>`, and
+the stylesheet gives the frame `aspect-ratio: 1 / 1` and `border-radius: 50%`
+from there. The attribute is set by the renderer rather than from CSS alone,
+and the card stays hidden until the renderer has run, so the frame is never
+seen briefly in the wrong shape.
+
+It is a real choice with a real cost, which is why the config comment states
+it rather than leaving it to be discovered: a circle has a shape of its own,
+so it crops the photo to a square to fit. For the 214x324 portrait that ships
+here that is rows 55 to 269 of 324 -- the top of the head and the tie both
+fall outside it. Choose it with a photo that is already square, or one with
+room to spare top and bottom.
+
+A check routes a patched `config.js` through four values (`rectangle`,
+`circle`, `CIRCLE`, and a nonsense one) and asserts the frame is square only
+for the two that ask for a circle. Remove the renderer's branch and it
+reports *"profile.avatarShape: "circle" left the frame at the photo's own
+shape"*; make the match case-sensitive and it reports *""CIRCLE" was not
+matched -- the value should be case-insensitive"*.
+
+The rectangle is the third framing this has had, and the first two are worth
+keeping written down, because both were attempts to answer a question that
+should not have been asked at all -- *which part of the photo do we throw
+away?*
 
 The frame was a **circle**. A circle can only show a portrait by cropping it,
 and `.avatar` had `width: 100%; height: 100%`, which does not resolve on a

@@ -720,6 +720,18 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   transition: transform .5s var(--ease);
 }
 .avatar-ring:hover .avatar { transform: scale(1.05); }
+
+/* profile.avatarShape: "circle". A shape of its own, which means cropping
+   the photo to a square to fit it — see the note in config.js. Set from the
+   renderer rather than from CSS alone, and the card stays hidden until it
+   has run, so the frame is never seen in the wrong shape. */
+:root[data-avatar="circle"] .avatar-ring { aspect-ratio: 1 / 1; }
+:root[data-avatar="circle"] .avatar-ring,
+:root[data-avatar="circle"] .avatar-ring::after,
+:root[data-avatar="circle"] .avatar,
+:root[data-avatar="circle"] .avatar-fallback { border-radius: 50%; }
+:root[data-avatar="circle"] .avatar,
+:root[data-avatar="circle"] .avatar-fallback { aspect-ratio: 1 / 1; }
 .avatar-fallback {
   /* The initials have no photo to take a shape from, so they keep one of
      their own -- the proportions of a portrait, so the frame does not jump
@@ -2238,11 +2250,21 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
     var i = 0;
     var delay = function () { return 'style="--delay:' + (i++ * step) + 'ms"'; };
 
+    /* "circle" is the only value that changes anything; anything else, and
+       the frame takes its shape from the photo. Only the attribute is set
+       here — what it does is in the stylesheet. */
+    if (String(profile.avatarShape).toLowerCase() === 'circle') {
+      root.setAttribute('data-avatar', 'circle');
+    } else {
+      root.removeAttribute('data-avatar');
+    }
+
     /* width/height are only the box to reserve before the photo decodes, so
        the profile does not jump as it arrives; the real ratio takes over the
        moment it does. They are the shipped photo's own size — a 3:4 portrait
        is the right guess for any head-and-shoulders shot, and a photo of
-       another shape corrects itself on load. */
+       another shape corrects itself on load. A circle frame overrides both
+       with its own 1:1, so this stays right for either. */
     var avatar = profile.avatar
       ? '<img class="avatar" src="' + esc(profile.avatar) + '" alt="" width="214" height="324" ' +
         'onerror="this.outerHTML=&quot;<div class=\\&quot;avatar-fallback\\&quot;>' +
