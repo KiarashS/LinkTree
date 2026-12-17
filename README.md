@@ -118,8 +118,41 @@ ordinary portrait and it came out `102x150` — an ellipse hanging out of the
 ring. The shipped `avatar.jpg` had **53px of pure black down each side**,
 which is exactly what letterboxing a 218x324 portrait into a square looks
 like, so the bug had been papered over in the photo rather than fixed. It is
-`aspect-ratio: 1 / 1` now, the bars are cropped off, and `object-fit: cover`
-does the work it was always meant to. Drop in any shape of photo.
+`aspect-ratio: 1 / 1` now and `object-fit: cover` does the work it was always
+meant to. Drop in any shape of photo.
+
+**Give it a square photo anyway.** Fixing the box does not fix the framing:
+`cover` fills a square from whatever it is given, so a portrait keeps the
+circle intact and loses its top and bottom instead. With the 218x324 crop the
+circle showed source rows **53 to 271** — the hair starts at 22 and the tie
+knot at 222, so the top of the head was cut off and the tie was clipped at
+the rim.
+
+A square crop cannot fix that either: the content needed is about 290px tall
+and the photo is only 218 wide. So `avatar.jpg` is **padded** out to 290x290
+by extending its own background sideways (`-virtual-pixel Edge`), which is
+seamless because the studio backdrop at the frame edge is flat grey:
+
+```sh
+# trim the letterbox and the 1-2px dark hairline just inside it
+convert original.jpg -crop 214x324+55+0 +repage clean.jpg
+# the rows that hold the whole head and the tie, padded out to a square
+convert clean.jpg -crop 214x290+0+7 +repage \
+        -virtual-pixel Edge -set option:distort:viewport 290x290-38+0 \
+        -distort SRT 0 -quality 86 avatar.jpg
+```
+
+290 is the tightest square that holds both, so the face stays as large as it
+can. The circle's geometry is what forces it: the head is ~116px wide, and
+for its top not to be clipped it has to sit where the circle is still at
+least that wide, which pins the headroom. 300 and 324 were rendered too —
+they show a little more tie and a visibly smaller face.
+
+`checks.js` holds both halves: a deliberately tall source must still render
+square and inside the ring, and the shipped photo must itself be square. The
+second one reports what a non-square file would cost — the un-padded portrait
+gives *"cover will crop 34% off its top and bottom, and the framing goes with
+it"*.
 
 **The size tracks the viewport.** `clamp(84px, 24vw, 108px)`, where a
 constant 108px used to be the one part of the profile that did not scale —

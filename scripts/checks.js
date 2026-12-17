@@ -1281,6 +1281,34 @@ const contrast = (a, b) => {
     await ctx.close();
   }
 
+  /* The check above says the BOX survives any photo. This one says the photo
+     itself is not being cropped.
+
+     object-fit: cover fills a square box from whatever it is given, so a
+     portrait keeps the circle intact and quietly loses its top and bottom
+     instead. That is how the head and the tie went missing: the file was a
+     218x324 portrait, the circle showed rows 53 to 271, and the hair and the
+     knot were both outside it. The fix was to pad the photo out to a square
+     by extending its own background, so the circle shows all of it.
+
+     A square source makes cover a no-op, which is the state to hold. */
+  {
+    const src = await page.evaluate(() => {
+      const i = document.querySelector('.avatar');
+      return i ? { w: i.naturalWidth, h: i.naturalHeight } : null;
+    });
+    if (!src || !src.w) {
+      bad('could not read the avatar\'s natural size — is it rendering as initials?');
+    } else {
+      const lost = Math.round(100 * Math.abs(src.w - src.h) / Math.max(src.w, src.h));
+      lost <= 1
+        ? ok(`the avatar is square (${src.w}x${src.h}), so the circle shows all of it`)
+        : bad(`the avatar is ${src.w}x${src.h} — cover will crop ${lost}% off its ` +
+              (src.h > src.w ? 'top and bottom' : 'sides') +
+              ', and the framing goes with it; pad it to a square instead');
+    }
+  }
+
   /* The halo does not breathe. It used to, for ever, at 4.60 mean channel
      change across the whole avatar — about what the ring's spin does, and
      indistinguishable in a side-by-side of its two phases. If it comes back,
