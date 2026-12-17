@@ -17,7 +17,7 @@ dependencies, no tracking — just three files you can drop on any static host.
   over an iOS-style colour mesh with bokeh as the no-image fallback
 - **A butterfly** that flies in once and perches on the last letter of your
   highlighted first name, with a note behind it explaining why it is there
-- **Spinning gradient ring** around your avatar
+- **Spinning gradient ring** around your avatar, over a steady glow
 - **Staggered entrance** animation for every element
 - **Cursor-following spotlight** and a sheen sweep on each link
 - **Featured links** with an animated gradient border
@@ -104,6 +104,61 @@ accent colours darkened for the light theme — raw cyan on a white card is
 about 1.9:1, well under any legibility bar. Both ends clear 4.5:1 in both
 themes at every point of the sweep, and they're derived with `color-mix`, so
 changing `accentFrom` / `accentTo` still flows through.
+
+### The avatar
+
+Three things here were decided by measuring rather than by eye, and one of
+them was a bug the page had been working around in the artwork.
+
+**It is square because the CSS says so, not because the file is.** `.avatar`
+used to be `width: 100%; height: 100%`, but a percentage height does not
+resolve on a centred grid item, so the box fell back to the *image's* own
+aspect ratio. With a square file that happens to be a circle. Serve an
+ordinary portrait and it came out `102x150` — an ellipse hanging out of the
+ring. The shipped `avatar.jpg` had **53px of pure black down each side**,
+which is exactly what letterboxing a 218x324 portrait into a square looks
+like, so the bug had been papered over in the photo rather than fixed. It is
+`aspect-ratio: 1 / 1` now, the bars are cropped off, and `object-fit: cover`
+does the work it was always meant to. Drop in any shape of photo.
+
+**The size tracks the viewport.** `clamp(84px, 24vw, 108px)`, where a
+constant 108px used to be the one part of the profile that did not scale —
+39% of the card at 320px against 21% at 900px. It is 30% and 21% now, and
+still 108px from about 450px up.
+
+What that does *not* do is hold the avatar-to-name ratio steady, which is
+worth saying plainly because it was the first thing claimed for it. The two
+clamps turn on and cap at different widths, so the ratio still bulges in the
+middle — 3.65 / 4.07 / 4.49 / 4.15 / 3.72 from 320px to 900px, a spread of
+0.84 against 1.0 for a fixed size. `clamp(84px, 19.2vw, 108px)` tracks the
+name's own breakpoints and flattens it to 0.07; it was rendered and not
+taken, because it pins every phone at 84px and beside a wrapping name the
+avatar stops carrying the block. The point of the clamp is the absolute size
+on a small screen, not the ratio.
+
+**The halo does not breathe.** It used to pulse between `.45` and `.75` on a
+3.6s loop, for ever. Measured across the whole avatar that is **4.60** mean
+channel change between trough and peak — about what the ring's own spin does
+— and in a side-by-side of the two phases the two are not tellable apart. A
+perpetual blurred, scaled layer for an effect nobody can see.
+
+It rests at `.68`, not the `.45` that deleting the keyframes would leave.
+`.45` was the animation's *trough*, so removing the pulse naively makes the
+avatar dimmer than it was. `.68` is the static value whose halo is closest to
+the mean of a whole cycle, found by averaging twelve steps and comparing
+static candidates against it. It is above the midpoint of `.45` and `.75`
+because the pulse also scaled to `1.06` — a halo that stays small needs more
+opacity to carry the same weight.
+
+The first run of that sweep was not monotonic in opacity, which is how the
+error showed itself: only `spin` and `pulse` were paused, so the wallpaper's
+own drift was landing in the difference. Freeze everything that is not the
+thing under test.
+
+The ring still spins, 6s, for ever. That one earns its keep — it is the
+accent gradient that the name and the featured row use, and it is what ties
+them together. Hovering scales the photo by 1.05, which at **26.31** is the
+largest of the three effects and the only one the visitor causes.
 
 ### The butterfly
 

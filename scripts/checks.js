@@ -1221,6 +1221,82 @@ const contrast = (a, b) => {
       : bad('<html> has no data-wallpaper — the wallpaper waits for config.js again');
   }
 
+  /* The avatar stays a circle whatever shape the photo is.
+
+     This one is here because the page passed every check while being unable
+     to accept an ordinary portrait. `.avatar` had width:100% and height:100%,
+     but a percentage height does not resolve on a centred grid item, so the
+     box fell back to the image's own aspect ratio — and it was a circle only
+     because avatar.jpg happened to be square. A 218x324 portrait came out
+     102x150, an ellipse hanging out of the ring. The shipped file had 53px
+     of pure black down each side, which is what letterboxing a portrait into
+     a square looks like, so the bug had already been worked around once in
+     the artwork rather than fixed in the CSS.
+
+     A square source cannot catch this, so serve a deliberately tall one. */
+  {
+    /* A real 60x140 PNG. The img carries an onerror that swaps itself for
+       the initials, so a source the decoder rejects does not fail this check
+       — it removes the element the check is looking for, and the wait times
+       out instead. Which is what a hand-written one did. */
+    const tall = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAADwAAACMEAIAAAD/xIETAAAAIGNIUk0AAHomAACAhAAA+gAAAIDo' +
+      'AAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRP///////wlY99wAAAAHdElNRQfqDBEJOjUqlW5q' +
+      'AAACCklEQVR42u3dwW3DMBBEUS3AqlJUTklJ6cOuSjrmwBr4AwTvVWAEg4m1Xorz8fH5+fNzcdia' +
+      'Z17z9dcf4/9b81zv6/uvP8b/t+aW6MKaZ14Sfd7+Q0v0cWue6z0SfdyaW6IL63rmJdHnrXnmLdHn' +
+      'rXkuiQ7o6Mh+BJfo43R0REdHdHRkV4dEH2ceHVnzXKZ3AfPoiI6O6OiIjo6suect0ef5zTCioyM6' +
+      'OrLmNr0rqI6If4aRvdch0cftebREH6ejIzo6oqMjOjqioyMG/5E965Do49Z1WwkrWAmLWHKM6OjI' +
+      '3uuQ6ON0dERHR3R0ZM0zDnQGLKJHzKMj+wyLRB9nehexiB7R0RG/GUYkOqKjI96pFPFOpYhERyzQ' +
+      'RPb0TqKP8/UuYqgU0dERHR3R0REdHdkHOiX6OIvokXXp6IQFmsh+MYpEH2d6F7HkGNkX3kj0cRbR' +
+      'Izo6oqMjOjqioyM6OmJtN2IeHXGGJeLrXcTJ2YgLbyI6OuLkbMQDS0RHR3R0xCN4xAJNxGUKEWu7' +
+      'EYvoER0d0dERHR1Zl45O6OjI3uuQ6ONM7yIWaCJ+M4yYR0d0dERHR3R0REdHdHTETfcR7+uIOAse' +
+      'sbYbcdN9RKIjOjpibTdiyTGioyM6OqKjIzo6YtYRceFNRKIjLryJSHRER0e8bTeioyMOdEa8Uyni' +
+      'W0fErCNiehcxj478AsZkNDG/NVjYAAAAAElFTkSuQmCC', 'base64');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const av = await ctx.newPage();
+    await av.route('**/avatar.jpg', (r) =>
+      r.fulfill({ contentType: 'image/png', body: tall }));
+    await av.goto(PAGE);
+    await av.waitForSelector('.avatar, .avatar-fallback', { state: 'attached', timeout: 10000 });
+    await av.waitForTimeout(1200);
+    const shape = await av.evaluate(() => {
+      const i = document.querySelector('.avatar');
+      if (!i) return null;
+      const r = i.getBoundingClientRect();
+      const g = document.querySelector('.avatar-ring').getBoundingClientRect();
+      return { w: r.width, h: r.height, natural: i.naturalWidth + 'x' + i.naturalHeight,
+               spill: Math.round(Math.max(r.bottom - g.bottom, r.right - g.right)) };
+    });
+    if (!shape) {
+      bad('the tall source did not decode — the img fell back to the initials, so this check saw nothing');
+    } else {
+      const off = Math.abs(shape.w - shape.h);
+      off <= 1 && shape.spill <= 1
+        ? ok(`a ${shape.natural} portrait still renders square (${Math.round(shape.w)}px, inside the ring)`)
+        : bad(`a ${shape.natural} portrait renders ${Math.round(shape.w)}x${Math.round(shape.h)}` +
+              (shape.spill > 1 ? `, ${shape.spill}px outside the ring` : '') +
+              ' — the box is taking the image\'s aspect ratio, not its own');
+    }
+    await av.close();
+    await ctx.close();
+  }
+
+  /* The halo does not breathe. It used to, for ever, at 4.60 mean channel
+     change across the whole avatar — about what the ring's spin does, and
+     indistinguishable in a side-by-side of its two phases. If it comes back,
+     it should be because someone decided to, not by accident. */
+  {
+    const haloAnim = await page.evaluate(() => {
+      const el = document.querySelector('.avatar-ring');
+      return { after: getComputedStyle(el, '::after').animationName,
+               running: document.getAnimations()
+                 .filter((a) => a.animationName === 'pulse').length };
+    });
+    haloAnim.after === 'none' && haloAnim.running === 0
+      ? ok('the avatar halo is still, not breathing')
+      : bad(`the avatar halo is animating again ("${haloAnim.after}", ${haloAnim.running} running)`);
+  }
+
   /* Still for a reader who asked for less motion. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });

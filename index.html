@@ -640,8 +640,22 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 .avatar-ring {
   position: relative;
-  width: 108px;
-  height: 108px;
+  /* The name beside it is clamp(23px, 5.2vw, 29px), so a constant here was
+     the one part of the profile that did not scale: the ring took 39% of
+     the card at 320px against 21% at 900px. This is 30% and 21%, and 108px
+     is still the size it reaches from about 450px up.
+
+     What this does NOT do is hold the avatar-to-name ratio steady, which is
+     worth saying because that was the first thing I claimed for it. The two
+     clamps turn on and cap at different widths, so the ratio still bulges in
+     the middle: 3.65 / 4.07 / 4.49 / 4.15 / 3.72 across 320 to 900, a spread
+     of 0.84 against 1.0 for a fixed size. Tracking the name's own
+     breakpoints instead -- clamp(84px, 19.2vw, 108px) -- flattens it to 0.07,
+     and I rendered that and did not take it: it pins phones at 84px, and
+     beside a wrapping name the avatar stops carrying the block. The point
+     here is the absolute size on a small screen, not the ratio. */
+  width: clamp(84px, 24vw, 108px);
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -666,15 +680,33 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   border-radius: 50%;
   background: inherit;
   filter: blur(18px);
-  opacity: .45;
+  /* This used to breathe between .45 and .75 on a 3.6s loop, for ever. It
+     was the busiest thing on the page that nobody had asked for — and it
+     was barely visible: 4.60 mean channel change across the whole avatar
+     between trough and peak, about what the ring's own spin does, and in a
+     side-by-side of the two phases I could not tell them apart.
+
+     .68, not the .45 the animation rested at. Deleting the keyframes leaves
+     the halo at its TROUGH, which is dimmer than the page had. .68 is the
+     static value whose halo is closest to the mean of a whole cycle,
+     measured over 12 steps; it is above the midpoint of .45 and .75 because
+     the pulse also scaled to 1.06, so a halo that stays small needs more
+     opacity to carry the same weight. */
+  opacity: .68;
   z-index: -1;
-  animation: pulse 3.6s ease-in-out infinite;
 }
-@keyframes pulse { 50% { opacity: .75; transform: scale(1.06); } }
 
 .avatar {
+  /* aspect-ratio, not height: 100%. A percentage height does not resolve on
+     a centred grid item, so the box fell back to the image's own aspect
+     ratio — and the avatar was a circle only because avatar.jpg happened to
+     be square. An ordinary portrait came out 102x150, an ellipse hanging
+     out of the ring. That is almost certainly why the file arrived with
+     53px of pure black down each side: letterboxing it to a square was the
+     workaround. The bars are cropped off now and this is the actual fix. */
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   object-fit: cover;
   display: block;
@@ -684,10 +716,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 .avatar-ring:hover .avatar { transform: scale(1.05); }
 .avatar-fallback {
-  width: 100%; height: 100%;
+  width: 100%; height: auto;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   display: grid; place-items: center;
-  font-size: 40px; font-weight: 700; letter-spacing: .02em;
+  /* 37% of the ring, the proportion 40px held at 108px, tracked through the
+     ring's own clamp so the initial does not stay huge on a small screen. */
+  font-size: clamp(31px, 8.9vw, 40px); font-weight: 700; letter-spacing: .02em;
   color: #fff;
   background: linear-gradient(135deg, var(--accent-from), var(--accent-to));
   border: 2px solid color-mix(in srgb, var(--bg) 55%, transparent);
