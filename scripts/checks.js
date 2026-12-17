@@ -1309,6 +1309,79 @@ const contrast = (a, b) => {
     }
   }
 
+  /* ...and the padding that made it square is backdrop, not smeared photo.
+
+     The first square was built with `-virtual-pixel Edge`, which fills the
+     padding by repeating the frame's edge column outward. That is seamless
+     while the edge pixel is backdrop, and wrong the moment it is not: the
+     suit reaches the left edge at row 220 and the right at 223, so from
+     there down a dark slab 38px wide ran out to the rim on both sides,
+     with a dead-flat top. It read as two horizontal bands across the
+     shoulders, and nothing here could see it.
+
+     The signature of a replicated band is not the step itself — a real
+     shoulder makes one too — but that the step lands on the SAME ROW in
+     column after column, which a photographed shoulder never does: this
+     one descends about half a row per pixel outward. So that is what this
+     looks for.
+
+     Decoding happens from a data: URL rather than the file, because a
+     canvas that has drawn a file:// image refuses getImageData. */
+  {
+    const avatarFile = path.resolve(__dirname, '..', 'avatar.jpg');
+    const band = fs.existsSync(avatarFile)
+      ? await page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = 'data:image/jpeg;base64,' + b64;
+          await img.decode();
+          const w = img.naturalWidth, h = img.naturalHeight;
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(img, 0, 0);
+          const d = c.getContext('2d').getImageData(0, 0, w, h).data;
+          const lum = (x, y) => {
+            const i = (y * w + x) << 2;
+            return (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+          };
+          /* The row of the sharpest vertical step in a column, and its size. */
+          const step = (x) => {
+            let best = 0, at = -1;
+            for (let y = 10; y < h - 11; y++) {
+              const v = Math.abs(lum(x, y + 1) - lum(x, y));
+              if (v > best) { best = v; at = y; }
+            }
+            return { at, size: best };
+          };
+          const K = Math.min(30, Math.floor(w / 6));
+          const cols = [];
+          for (let i = 0; i < K; i++) cols.push(step(i), step(w - 1 - i));
+          const hard = cols.filter((s) => s.size > 60);
+          /* How many of those share a row with another, give or take one. */
+          const rows = {};
+          for (const s of hard) rows[s.at] = (rows[s.at] || 0) + 1;
+          let flat = 0, atRow = -1;
+          for (const r of Object.keys(rows).map(Number)) {
+            const n = (rows[r - 1] || 0) + rows[r] + (rows[r + 1] || 0);
+            if (n > flat) { flat = n; atRow = r; }
+          }
+          return { w, h, hard: hard.length, flat, atRow };
+        }, fs.readFileSync(avatarFile).toString('base64'))
+      : null;
+
+    if (!band) {
+      bad('avatar.jpg is missing, so its padding could not be checked');
+    } else if (band.flat >= 20) {
+      bad(`the avatar's outer columns step at row ${band.atRow} in ${band.flat} ` +
+          'of them at once — that is the frame\'s edge pixel being repeated ' +
+          'sideways, and it paints a flat band across the shoulders; fill the ' +
+          'padding with the photo\'s own backdrop instead');
+    } else {
+      ok(`the avatar's padding is backdrop, not a smeared edge ` +
+         `(${band.hard} hard steps in its outer columns, none shared by more ` +
+         `than ${band.flat})`);
+    }
+  }
+
   /* The halo does not breathe. It used to, for ever, at 4.60 mean channel
      change across the whole avatar — about what the ring's spin does, and
      indistinguishable in a side-by-side of its two phases. If it comes back,

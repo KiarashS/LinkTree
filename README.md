@@ -130,17 +130,29 @@ the rim.
 
 A square crop cannot fix that either: the content needed is about 290px tall
 and the photo is only 218 wide. So `avatar.jpg` is **padded** out to 290x290
-by extending its own background sideways (`-virtual-pixel Edge`), which is
-seamless because the studio backdrop at the frame edge is flat grey:
+by extending its own background sideways:
 
 ```sh
 # trim the letterbox and the 1-2px dark hairline just inside it
 convert original.jpg -crop 214x324+55+0 +repage clean.jpg
-# the rows that hold the whole head and the tie, padded out to a square
-convert clean.jpg -crop 214x290+0+7 +repage \
-        -virtual-pixel Edge -set option:distort:viewport 290x290-38+0 \
-        -distort SRT 0 -quality 86 avatar.jpg
+# keep rows 7..296 — the whole head and the tie — and pad that to a square
+python3 scripts/pad-avatar.py clean.jpg avatar.jpg 7:290
 ```
+
+**Do not pad with `-virtual-pixel Edge`.** That was the first attempt, and it
+repeats the frame's edge column outward — seamless only while the edge pixel
+is backdrop. The suit reaches the left edge at row 220 and the right at 223,
+so from there down it smeared the shoulder out to the rim as a flat slab with
+a dead-straight top: two horizontal bands across the shoulders.
+
+`pad-avatar.py` fills the padding with the **backdrop alone**, taking each
+row's colour from the photo's own edge and, below the row where the shoulder
+blocks it, carrying the last clean colour on. The shoulder then stops short of
+the rim with backdrop beside it, which is what the shot would have looked like
+taken wider. Two other repairs were rendered and rejected: feathering the
+shoulder into the backdrop reads as a smudge, and shearing the replicated
+column down the shoulder's own slope (measured at 0.56 rows per pixel on the
+left, 0.46 on the right) keeps the shoulder but paints it flat and dark.
 
 290 is the tightest square that holds both, so the face stays as large as it
 can. The circle's geometry is what forces it: the head is ~116px wide, and
@@ -148,11 +160,18 @@ for its top not to be clipped it has to sit where the circle is still at
 least that wide, which pins the headroom. 300 and 324 were rendered too —
 they show a little more tie and a visibly smaller face.
 
-`checks.js` holds both halves: a deliberately tall source must still render
-square and inside the ring, and the shipped photo must itself be square. The
-second one reports what a non-square file would cost — the un-padded portrait
-gives *"cover will crop 34% off its top and bottom, and the framing goes with
-it"*.
+`checks.js` holds all three halves: a deliberately tall source must still
+render square and inside the ring, the shipped photo must itself be square,
+and its padding must be backdrop rather than a smeared edge. The second one
+reports what a non-square file would cost — the un-padded portrait gives
+*"cover will crop 34% off its top and bottom, and the framing goes with it"*.
+
+The third looks for the right signature. A step from backdrop to suit is not
+itself the fault — a real shoulder makes one — so what it looks for is that
+the step lands on the **same row in column after column**, which a
+photographed shoulder never does. On the replicated file it reports *"the
+avatar's outer columns step at row 212 in 30 of them at once"*; on the fixed
+one, no step at all.
 
 **The size tracks the viewport.** `clamp(84px, 24vw, 108px)`, where a
 constant 108px used to be the one part of the profile that did not scale —
