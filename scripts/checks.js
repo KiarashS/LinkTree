@@ -1553,6 +1553,96 @@ const contrast = (a, b) => {
       : bad(`the avatar halo is animating again ("${haloAnim.after}", ${haloAnim.running} running)`);
   }
 
+  /* Nothing may move after the hover scale has finished. Chromium composites
+     the photo for the length of the transition and demotes it about 30ms
+     after transitionend; without will-change the re-rasterisation lands on a
+     different sub-pixel offset and the photo and its shadow shift a pixel in
+     one frame — which is what you see as the shadow jumping.
+
+     Three things this check has to do that are easy to get wrong. It anchors
+     to transitionend reported by the page itself, because the fault lands
+     AFTER the animation and a guessed window misses it entirely. It uses CDP
+     screencast, because the step is one frame and Playwright's screenshot is
+     far too slow to catch it. And it runs in dark, where the fault showed in
+     three runs of three; in light it showed in one of three, since whether
+     the compositor bothers to demote depends on what else it is holding. */
+  if (PNG) {
+    const ctx = await browser.newContext({ viewport: { width: 900, height: 1400 }, colorScheme: 'dark' });
+    const hv = await ctx.newPage();
+    await hv.goto(PAGE);
+    await hv.waitForSelector('.avatar', { state: 'attached' });
+    await hv.waitForTimeout(6500);
+    await hv.evaluate(() => {
+      /* The wallpaper drifts and the ring spins; both would swamp a step of
+         a couple of hundred pixels. The hover transition is created after
+         this, so it still runs. */
+      document.getAnimations().forEach((a) => a.pause());
+      window.__hoverEnd = [];
+      document.querySelector('.avatar').addEventListener('transitionend', (e) =>
+        window.__hoverEnd.push(performance.timeOrigin + e.timeStamp));
+    });
+    await hv.waitForTimeout(400);
+
+    const ring = await hv.evaluate(() => {
+      const q = document.querySelector('.avatar-ring').getBoundingClientRect();
+      return { x: q.x, y: q.y, w: q.width, h: q.height };
+    });
+    const M = 16;                       // far enough out to hold the halo and the drop shadow
+    const box = { x0: Math.round(ring.x - M), y0: Math.round(ring.y - M),
+                  x1: Math.round(ring.x + ring.w + M), y1: Math.round(ring.y + ring.h + M) };
+
+    const cdp = await ctx.newCDPSession(hv);
+    const shots = [];
+    cdp.on('Page.screencastFrame', async (f) => {
+      shots.push({ t: f.metadata.timestamp * 1000, buf: Buffer.from(f.data, 'base64') });
+      try { await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }); } catch (e) { /* gone */ }
+    });
+    await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+    await hv.waitForTimeout(400);
+    /* On, off, on again. Whether the compositor demotes depends on what else
+       it is holding, so one hover is not enough to rely on: with the fix
+       removed, a single hover caught it in two runs out of three. Every
+       transitionend is scanned and the worst taken, and a page that is
+       behaving gives 0 at all of them. */
+    for (const at of [[ring.x + ring.w / 2, ring.y + ring.h / 2],
+                      [ring.x + ring.w / 2, ring.y + ring.h + 400],
+                      [ring.x + ring.w / 2, ring.y + ring.h / 2]]) {
+      await hv.mouse.move(at[0], at[1]);
+      await hv.waitForTimeout(1500);
+    }
+    await cdp.send('Page.stopScreencast');
+    const ends = await hv.evaluate(() => window.__hoverEnd);
+
+    let moved = 0, when = 0;
+    if (!ends.length) {
+      bad('the avatar never ran its hover transition, so the jump could not be measured');
+    } else {
+      const windows = ends.map((e) => [e + 18, e + 500]);
+      for (let k = 1; k < shots.length; k++) {
+        const w = windows.find((q) => shots[k].t > q[0] && shots[k].t <= q[1]);
+        if (!w) continue;
+        const a = PNG.sync.read(shots[k - 1].buf), c = PNG.sync.read(shots[k].buf);
+        let n = 0;
+        for (let y = box.y0; y < box.y1; y++)
+          for (let x = box.x0; x < box.x1; x++) {
+            const i = (a.width * y + x) * 4;
+            if (Math.max(Math.abs(a.data[i] - c.data[i]),
+                         Math.abs(a.data[i + 1] - c.data[i + 1]),
+                         Math.abs(a.data[i + 2] - c.data[i + 2])) > 8) n++;
+          }
+        if (n > moved) { moved = n; when = Math.round(shots[k].t - (w[0] - 18)); }
+      }
+      /* A settled page gives 0. The fault gives ~1960. 40 is well clear of
+         both, and leaves room for a stray antialiased pixel. */
+      moved <= 40
+        ? ok(`the avatar is still once its hover scale ends (${moved} px moved)`)
+        : bad(`the avatar and its shadow snap ${moved}px at +${when}ms, after the hover ` +
+              'transition has already ended — the photo needs will-change: transform so ' +
+              'the compositor does not demote and re-rasterise it');
+    }
+    await ctx.close();
+  }
+
   /* Still for a reader who asked for less motion. */
   {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 1000 }, reducedMotion: 'reduce' });

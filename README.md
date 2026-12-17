@@ -227,6 +227,32 @@ accent gradient that the name and the featured row use, and it is what ties
 them together. Hovering scales the photo by 1.05, which at **26.31** is the
 largest of the three effects and the only one the visitor causes.
 
+**That hover carries `will-change: transform`, and it is a fix rather than an
+optimisation.** Chromium gives the photo its own compositor layer for the
+length of the scale and takes it away again about 30ms *after* the transition
+has already ended. The re-rasterisation lands on a different sub-pixel offset,
+so the photo and the shadow around it shift by about a pixel in a single
+frame, long after anything should still be moving — which is what it looks
+like when the shadow jumps. Measured in dark: **1731 pixels inside the frame
+and 233 out in the halo** step by up to 67 levels at +28 to +36ms, in three
+runs out of three. Light is the same fault but showed in only one run of
+three, because whether the compositor bothers to demote depends on what else
+it is holding. With the hint declared the step is **0 px** in every run.
+
+`isolation: isolate` on the ring and `will-change` on the ring were both tried
+and neither fixes it; the first also changes how the halo looks at rest, by
+up to 18 levels over about 5000 pixels. `backface-visibility: hidden` and a
+`translateZ(0)` at rest do work, but they are the same promotion written as a
+trick.
+
+The check hovers **three times** — on, off, on — and takes the worst step in
+the 500ms after each `transitionend`. One hover was not enough: with the fix
+removed it caught the fault in two runs of three, and three hovers catch it in
+three of three. It anchors to `transitionend` as the page itself reports it,
+because the fault lands *after* the animation and a guessed window misses it
+entirely, and it reads frames over CDP screencast, because the step is one
+frame and `page.screenshot()` is far too slow to see it.
+
 ### The butterfly
 
 A monarch flies in from off-screen once, a second after the page settles, and

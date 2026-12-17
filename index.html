@@ -718,6 +718,23 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   background: var(--bg-deep);
   border: 2px solid color-mix(in srgb, var(--bg) 55%, transparent);
   transition: transform .5s var(--ease);
+  /* Not an optimisation -- a fix. Chromium gives the photo its own compositor
+     layer for the length of the hover scale and takes it away again about
+     30ms AFTER the transition has ended; the re-rasterisation lands on a
+     different sub-pixel offset, so the whole photo and the shadow around it
+     shift by about a pixel in a single frame, long after anything should
+     still be moving. Measured in dark: 1731 pixels inside the frame and 233
+     out in the halo step by up to 67 levels at +28 to +36ms, three runs out
+     of three. (Light is the same fault but only showed in one run of three,
+     because whether the compositor bothers to demote depends on what else it
+     is holding.) Declaring the hint keeps the one layer alive, so there is
+     nothing to re-rasterise and the step is 0 px in every run.
+
+     isolation: isolate on the ring and will-change on the ring were both
+     tried and neither fixes it; the first also changes how the halo looks at
+     rest. backface-visibility: hidden and a translateZ(0) at rest work, but
+     they are the same promotion written as a trick. */
+  will-change: transform;
 }
 .avatar-ring:hover .avatar { transform: scale(1.05); }
 
