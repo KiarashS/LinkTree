@@ -554,6 +554,168 @@ const contrast = (a, b) => {
     }
   }
 
+  /* Both checks below need a butterfly that has stopped moving, and "state is
+     resting" is not that: resting is set when it touches down, and the intro
+     note then grows underneath and pushes the layout for another ~600ms. A
+     measurement taken 300ms after resting reads the clearance as 5.5px where
+     a settled page gives 9.8 — so wait for the geometry to hold still rather
+     than for a clock. */
+  const settled = async (pg) => {
+    for (let i = 0; i < 90; i++) {
+      if (await pg.$eval('.butterfly', (b) => b.dataset.state === 'resting')
+            .catch(() => false)) break;
+      await pg.waitForTimeout(100);
+    }
+    /* Four consecutive identical readings, not two. Two was enough for the
+       butterfly to be caught mid-landing with the note still growing under
+       it, and the clearance then read -22px against the 13.0px a settled
+       page gives — a check reporting a collision that is not there. The card
+       is sampled as well as the butterfly, since it is the note's growth
+       that moves everything. */
+    const box = () => pg.evaluate(() => {
+      const b = document.querySelector('.butterfly').getBoundingClientRect();
+      const c = document.querySelector('.card').getBoundingClientRect();
+      return [b.left, b.top, c.top, c.height].map(Math.round).join(',');
+    });
+    let last = await box(), same = 0;
+    for (let i = 0; i < 50 && same < 4; i++) {
+      await pg.waitForTimeout(200);
+      const now = await box();
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+  };
+
+  /* The butterfly keeps its distance from the photo.
+
+     Nothing set this gap: it is what the profile grid's row gap, the name's
+     top margin and the butterfly's perch happen to leave over, and it was
+     3.7px at 430px wide — a wingtip almost touching the frame's corner. Box
+     overlap cannot see it either way, since an SVG box is mostly empty, so
+     this isolates the butterfly's own ink by diffing a frame with it against
+     one without, then measures each inked pixel's distance to the frame's
+     rounded rectangle. */
+  {
+    const near = (px, py, L, T, R, B, r) => {
+      const cx = Math.min(Math.max(px, L + r), R - r);
+      const cy = Math.min(Math.max(py, T + r), B - r);
+      const d = Math.hypot(px - cx, py - cy);
+      const inside = px >= L && px <= R && py >= T && py <= B && d <= r + 0.001;
+      return inside ? -(r - d) : d - r;
+    };
+    const FLOOR = 8;                   // measured: 9.8 at 900, 13.0 at 390
+    for (const width of [390, 900]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 1600 },
+                                             deviceScaleFactor: 2 });
+      const p3 = await ctx.newPage();
+      await p3.goto(PAGE);
+      await settled(p3);
+      /* Pausing alone leaves the wings wherever the clock happened to stop
+         them, and the pose moves the nearest wingtip by about a pixel. Wind
+         the butterfly's own animations back to zero so the measurement is of
+         one fixed pose; everything else keeps whatever state it settled in. */
+      await p3.evaluate(() => document.getAnimations().forEach((a) => {
+        a.pause();
+        if (a.animationName && a.animationName.indexOf('bf-') === 0) a.currentTime = 0;
+      }));
+      const geom = await p3.evaluate(() => {
+        const ring = document.querySelector('.avatar-ring').getBoundingClientRect();
+        const bf = document.querySelector('.butterfly').getBoundingClientRect();
+        const r = parseFloat(getComputedStyle(document.querySelector('.avatar-ring'))
+                             .borderTopLeftRadius);
+        const pad = 34;
+        return { ring: [ring.left, ring.top, ring.right, ring.bottom], radius: r,
+          clip: { x: Math.round(Math.min(ring.left, bf.left) - pad),
+                  y: Math.round(Math.min(ring.top, bf.top) - pad),
+                  width: Math.round(Math.max(ring.right, bf.right) -
+                                    Math.min(ring.left, bf.left) + pad * 2),
+                  height: Math.round(Math.max(ring.bottom, bf.bottom) -
+                                     Math.min(ring.top, bf.top) + pad * 2) } };
+      });
+      const on = PNG.sync.read(await p3.screenshot({ clip: geom.clip }));
+      await p3.addStyleTag({ content: '.butterfly{visibility:hidden!important}' });
+      /* Without this the second frame can come back before the hide has
+         painted, the diff finds no ink, and the check passes having measured
+         nothing -- which is how it first read 16.8px where the page gives
+         9.8. The ink count below is the guard that says it saw a butterfly. */
+      await p3.waitForTimeout(200);
+      const off = PNG.sync.read(await p3.screenshot({ clip: geom.clip }));
+      await p3.close();
+      await ctx.close();
+
+      let best = Infinity, ink = 0;
+      for (let y = 0; y < on.height; y++) {
+        for (let x = 0; x < on.width; x++) {
+          const i = (y * on.width + x) << 2;
+          if (Math.max(Math.abs(on.data[i] - off.data[i]),
+                       Math.abs(on.data[i + 1] - off.data[i + 1]),
+                       Math.abs(on.data[i + 2] - off.data[i + 2])) < 24) continue;
+          ink++;
+          const d = near(geom.clip.x + x / 2, geom.clip.y + y / 2, geom.ring[0],
+                         geom.ring[1], geom.ring[2], geom.ring[3], geom.radius);
+          if (d < best) best = d;
+        }
+      }
+      const MIN_INK = 1200;            // it draws 1600-2500 px² at these widths
+      if (ink < MIN_INK) {
+        bad(`${width}px — only ${ink} px² of butterfly showed up in the diff, so ` +
+            'this measured nothing; the hide painted before the first frame');
+      } else best >= FLOOR
+        ? ok(`${width}px — the butterfly clears the photo by ${best.toFixed(1)}px ` +
+             `(${ink} px² of wing)`)
+        : bad(`${width}px — the butterfly comes within ${best.toFixed(1)}px of the ` +
+              `photo's frame, needs ${FLOOR}; the lever is the name's top margin, ` +
+              'which the butterfly rides down with');
+    }
+  }
+
+  /* ...and it follows its letter when the name re-wraps, intro or no intro.
+
+     The observer used to skip every change while the intro was open, because
+     the intro animates the card's HEIGHT and re-perching would fight it. But
+     a change of WIDTH re-wraps the name and does move the letter: open the
+     intro on a phone, turn it to landscape, and the butterfly floated 63px
+     left and 27px above its letter until the note was closed. */
+  {
+    const perch = (pg) => pg.evaluate(() => {
+      const bf = document.querySelector('.butterfly').getBoundingClientRect();
+      const hl = document.querySelector('.name__hl') || document.querySelector('.name');
+      const r = hl.getBoundingClientRect();
+      return { dx: Math.round(bf.left + bf.width / 2 - r.right),
+               dy: Math.round(bf.bottom - r.top),
+               intro: !!document.querySelector('.butterfly-note[data-intro]') };
+    });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+    const grown = await ctx.newPage();
+    await grown.goto(PAGE);
+    await settled(grown);
+    const small = await perch(grown);
+    await grown.setViewportSize({ width: 900, height: 900 });
+    await grown.waitForTimeout(900);
+    const after = await perch(grown);
+    await grown.close();
+    await ctx.close();
+
+    const ctx2 = await browser.newContext({ viewport: { width: 900, height: 900 } });
+    const fresh = await ctx2.newPage();
+    await fresh.goto(PAGE);
+    await settled(fresh);
+    const want = await perch(fresh);
+    await fresh.close();
+    await ctx2.close();
+
+    const dx = Math.abs(after.dx - want.dx), dy = Math.abs(after.dy - want.dy);
+    if (!small.intro) {
+      bad('the intro was not open at 390px, so the resize check proved nothing');
+    } else {
+      dx <= 2 && dy <= 2
+        ? ok('the butterfly re-perches when the name re-wraps, even with the intro open')
+        : bad(`after a 390 to 900 resize with the intro open the butterfly sits ` +
+              `${dx}px across and ${dy}px up from where a fresh 900 load puts it — ` +
+              'the resize observer is skipping width changes while the intro is open');
+    }
+  }
+
   /* The intro. A 30px butterfly with no affordance is undiscoverable, so the
      note shows itself as the butterfly lands, every visit. The three things
      that make it worth having rather than annoying: it hides nothing, it

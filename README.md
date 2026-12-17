@@ -393,7 +393,32 @@ in the reduced-motion guard — they are more specific than the resting rules
 it already covered, so without them a reader who asked for less motion would
 still get a flutter the moment the pointer crossed it.
 
-A `ResizeObserver` re-perches it when the card reflows.
+A `ResizeObserver` re-perches it when the card reflows — but it follows
+**width** changes only unconditionally. The intro note animates the card's
+*height*, and re-perching on that fights the animation for no reason: the
+letter has not moved, only what is under it. Width is different, because it
+re-wraps the name and does move the letter, and the observer used to skip
+those too while the intro was open. Open the intro on a phone, turn it to
+landscape, and the butterfly floated **63px left and 27px above** its letter
+until the note was closed.
+
+**It keeps 13.0px (390) / 9.8px (900) of clear air from the photo.** Nothing
+set that distance — it is whatever the profile grid's 10px row gap, the
+name's top margin and `--bf-perch` leave over, and at the 6px margin it
+started with, a wingtip passed within **3.7px** of the frame's corner at
+430px wide and under 7px at every width. The lever is the name's top margin,
+now 14px, because the butterfly rides down with the name; the corner radius
+is a second one, worth about 5px between 22px and 34px.
+
+Box overlap cannot see any of this — an SVG box is mostly empty — so
+`checks.js` isolates the butterfly's own ink by diffing a frame with it
+against one without, then measures each inked pixel's distance to the
+frame's rounded rectangle. Two things that measurement needs, both learned
+the hard way: wait for the geometry to **stop moving** rather than for
+`state === "resting"`, which is set at touchdown while the note is still
+growing underneath (a reading 300ms later gave −22px, a collision that is
+not there); and wind the wings back to `currentTime = 0`, since the pose
+they happen to be paused in moves the nearest wingtip by about a pixel.
 
 The drawing, the flight, the resting beat, the dark-theme glow and the note
 are ported from [blog.kiarashs.ir](https://blog.kiarashs.ir/)

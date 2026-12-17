@@ -737,7 +737,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 }
 
 .name {
-  margin: 6px 0 0;
+  /* 14px, not 6. With the grid's own 10px that is 24px between the photo and
+     the name -- and the butterfly rides down with the name, which is the
+     point: its wingtip was passing within 3.7px of the photo's corner at
+     430px wide, and under 7px at every width. Nobody chose that number; it
+     fell out of the grid gap, this margin and where the butterfly perches.
+     Measured after: 9.8px at 900, 13.0px at 320 and 390. */
+  margin: 14px 0 0;
   font-size: clamp(23px, 5.2vw, 29px);
   font-weight: 750;
   letter-spacing: -0.025em;
@@ -3117,13 +3123,23 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
          still worth reacting to — it just has nothing to say. */
       if (!popover) bug.addEventListener('click', function () { if (resting) stir(); });
 
-      /* A resting butterfly follows its letter when the page reflows. */
+      /* A resting butterfly follows its letter when the page reflows.
+
+         The intro opening and closing changes the card's HEIGHT, and
+         re-perching on that would fight its own animation — the letter has
+         not moved, only what is under it. But a change of WIDTH re-wraps the
+         name and does move the letter, and skipping those left the butterfly
+         stranded: open the intro on a phone, turn it to landscape, and it
+         floated 63px left and 27px above its letter until the note was
+         closed. So width is always followed, and only height waits. */
       if ('ResizeObserver' in window) {
+        var lastWidth = Math.round(frame.getBoundingClientRect().width);
         new ResizeObserver(function () {
-          /* The intro changes the card's height itself, so re-perching on
-             that change would fight it. The butterfly's own letter has not
-             moved anyway — only what is under it. */
-          if (resting && !introOpen) rest();
+          if (!resting) return;
+          var w = Math.round(frame.getBoundingClientRect().width);
+          var reflowed = w !== lastWidth;
+          lastWidth = w;
+          if (reflowed || !introOpen) rest();
         }).observe(frame);
       }
     })();
