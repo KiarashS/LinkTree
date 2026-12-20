@@ -1710,6 +1710,50 @@ const contrast = (a, b) => {
                          : 'interest walk lost its rested state on re-entry');
   }
 
+  /* The section is one centred unit: the heading over the middle of its own
+     chips, and the chips themselves centred. Either half alone is not the
+     invariant — a left-packed list still has a full-width box, so a centred
+     heading would sit over its centre and pass while every chip had moved
+     away from it. Both are asserted so the pair cannot drift apart.
+
+     The offsets this separates are not subtle: a left-aligned heading sits
+     107px off centre at 390 and 176px at 900, against a 6px bar. The 1px
+     question of trailing letter-spacing is deliberately not tested here,
+     because a Range cannot see it — its own width includes it. */
+  for (const w of [390, 900]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 1500 } });
+    const al = await ctx.newPage();
+    await al.goto(PAGE);
+    await al.waitForSelector('.interest', { state: 'attached' });
+    await al.waitForTimeout(1200);
+    const m = await al.evaluate(() => {
+      const sec = document.querySelector('.interests');
+      const list = sec.querySelector('ul').getBoundingClientRect();
+      const rg = document.createRange();
+      rg.selectNodeContents(sec.querySelector('h2'));
+      const head = rg.getBoundingClientRect();
+      const rows = new Map();
+      for (const el of sec.querySelectorAll('.interest')) {
+        const q = el.getBoundingClientRect(), k = Math.round(q.top);
+        const v = rows.get(k) || { l: Infinity, r: -Infinity };
+        v.l = Math.min(v.l, q.left); v.r = Math.max(v.r, q.right);
+        rows.set(k, v);
+      }
+      return {
+        headOff: (head.left + head.right) / 2 - (list.left + list.right) / 2,
+        rowSkew: [...rows.values()].map((v) =>
+          Math.round((v.l - list.left) - (list.right - v.r))),
+      };
+    });
+    await ctx.close();
+    const skew = Math.max(...m.rowSkew.map(Math.abs));
+    Math.abs(m.headOff) <= 6 && skew <= 2
+      ? ok(`${w}px — the free-time heading is centred over its chips, and they are centred too`)
+      : bad(`${w}px — ` + (Math.abs(m.headOff) > 6
+            ? `the free-time heading sits ${Math.round(m.headOff)}px off the centre of its own chips`
+            : `the chips are no longer centred under their heading (a row is ${skew}px lopsided)`));
+  }
+
   /* Reduced motion gets the end state immediately rather than a faster walk. */
   {
     const rm = await browser.newPage({ viewport: { width: 900, height: 1400 }, reducedMotion: 'reduce' });

@@ -575,7 +575,7 @@ or as few addresses as you like — a single one works fine.
 
 ```js
 interests: {
-  heading: "My Free Time",
+  heading: "My Free Time:",
   items: [
     { label: "Swimming", icon: "swimming" },
     { label: "Collecting Watches", icon: "watch" },
@@ -610,6 +610,48 @@ rested state rather than switching off.
 
 The heading renders uppercase, so write it in ordinary case and let the CSS
 do that.
+
+**The heading is centred, because the chips are.** The list is
+`justify-content: center`, so a left-aligned label was sharing an edge with
+nothing: measured against the nearest chip on the first row, it sat **24-26px**
+to the left at 320, 430 and 900, and 6px at 390. The fix is one rule on
+`.interests > h2`.
+
+The other way round — left-packing the chips so the heading's edge means
+something — was built and rejected on measurement. Centring splits the slack
+in a wrapped row; packing piles it all on the right, which doubles the ragged
+edge at every width:
+
+| | centred | left-packed |
+|---|---|---|
+| 320px | 39px | 77px |
+| 390px | 74px | 147px |
+| 430px | 94px | 187px |
+| 900px | 143px | **285px** |
+
+With nine items the last row holds one chip, and at 900px it would sit against
+a 285px hole. Centred, the same chip reads as a taper.
+
+The rule is scoped to `.interests > h2`, not to `.posts__head`, which the two
+sections share. The blog heading sits over full-width posts and belongs on the
+left; it is off the page today only because the `blog` block in `config.js` is
+commented out, so a shared rule would break silently the day it comes back.
+
+`text-indent: .09em` pays back the trailing letter-spacing, which the line box
+counts and which therefore pushes centred text left. On painted pixels at
+dpr 2 the heading is **1.5px left of the card's centre without it and 0.5px
+with**. A `Range` over the text reports 0.00 either way and nearly had the
+indent deleted as a mistake — the Range's own width *includes* the trailing
+space, which is the entire quantity in question. The remaining 0.5px is glyph
+side bearing, specific to this string, so widening the indent would only be
+right until the words changed.
+
+The check asserts both halves — the heading centred over its chips, and the
+chips centred under it. Either alone is not the invariant: a left-packed list
+still has a full-width box, so a centred heading sits over its centre and
+passes while every chip has moved away from it. Reverting the heading reports
+*"sits -103px off the centre of its own chips"* at 390; left-packing the chips
+reports *"a row is 146px lopsided"*.
 
 With `prefers-reduced-motion` the walk never runs and the section goes
 straight to its rested state, which is the legible one anyway — so nothing

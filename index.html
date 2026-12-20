@@ -1671,6 +1671,32 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    reaching for a link.
    ================================================================== */
 .interests { display: grid; gap: 10px; margin-top: 22px; }
+/* The heading is centred because its chips are: the list below is
+   justify-content: center, so a left-aligned label shared an edge with
+   nothing — measured 24-26px left of the nearest chip at 320, 430 and 900,
+   6px at 390. Left-packing the chips instead was tried and rejected: it
+   doubles the ragged edge at every width (worst hole 39->77, 74->147,
+   94->187, 143->285), because centring splits the slack where packing piles
+   it all on the right, and the lone last chip then sits against it.
+
+   Scoped to this section, not to .posts__head, which the blog heading also
+   uses. That heading sits over full-width posts and belongs on the left. It
+   is not on the page today only because the blog block in config.js is
+   commented out, so sharing the rule would break silently the day it is
+   turned back on.
+
+   text-indent pays back the trailing letter-spacing: the .09em after the
+   last glyph is counted into the line box, so centred text lands left of
+   true centre and the indent puts it back. Measured on painted pixels at
+   dpr 2, against the card's own centre: 1.5px left without it, 0.5px with.
+
+   A Range over the text cannot show this and says 0.00 off centre both
+   ways, which nearly had the indent removed as a mistake -- the Range's
+   width INCLUDES the trailing space, which is the whole quantity in
+   question. The leftover 0.5px is glyph side bearing, not letter-spacing;
+   it is specific to this string, so widening the indent to chase it would
+   only be right until the heading text changed. */
+.interests > h2 { text-align: center; margin-inline: 0; text-indent: .09em; }
 .interests ul {
   display: flex;
   flex-wrap: wrap;

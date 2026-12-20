@@ -241,7 +241,7 @@ window.LINKTREE_CONFIG = {
   /* Icons: tennis, walking, cooking, gaming, watch, cycling, book,       */
   /* swimming, music — plus anything else in the list at the top.         */
   interests: {
-    heading: "My Free Time",
+    heading: "My Free Time:",
     items: [
       { label: "Tennis",   icon: "tennis" },
       { label: "Walking",  icon: "walking" },
