@@ -128,7 +128,7 @@ window.LINKTREE_CONFIG = {
   /* sits above the text and cannot touch it. The fall runs once and     */
   /* then removes itself, like everything else that moves on this page.  */
   seasonal: {
-    enabled: true,
+    enabled: false,
     from: "12-18",
     to: "01-06",
   },
