@@ -1003,6 +1003,103 @@ also where this page is mostly read, on a phone, outdoors.
 A flatter wallpaper means flatter buttons but a calmer page. Raising these
 makes the glass more dramatic and the text harder to read, in that order.
 
+### Snow
+
+Off by default outside winter, and removable outright. Two switches, kept
+separate so that "is it on?" is never buried inside a date comparison:
+
+```js
+seasonal: {
+  enabled: true,     // the master switch — false turns it off every day of
+                     // the year; deleting the block does the same
+  from: "12-18",     // the window it may run in, "MM-DD", both ends included
+  to:   "01-06",     // the window may wrap the new year, as this one does
+}
+```
+
+There are two halves to it. Flakes fall **outside the card only**, and a
+crust of snow settles on the **top rim of every link row**. The fall runs
+once and removes itself after 14 seconds; the crust stays. That matches what
+the rest of the page does — the interests walk once and rest, the butterfly
+flies in once and perches — rather than adding the one thing that never
+finishes.
+
+**Why the flakes never cross the card.** A white flake behind pale body text
+is not a small contrast cost, it is a total one. Parking one flake behind
+every muted-text sample and measuring:
+
+```
+                           dark            light
+no snow                    6.12:1          5.28:1
+flake behind the glass     1.00:1  ✗       8.76:1
+flake over everything      1.29:1  ✗       9.25:1
+flake at 0.45 opacity      1.47:1  ✗       7.31:1
+```
+
+Dark fails all fourteen spots in all three variants. The rows are glass —
+`--glass-fill` is 12% in dark — so there is nothing between a flake and the
+text. Light is untouched or improved, because its ink is dark and a white
+overlay only pushes it further apart; the two themes pull opposite ways.
+
+So the falling layer carries a mask with the card's live rectangle cut out
+of it, and a check asserts that **zero** flake pixels paint inside the card
+in both themes at 390px and 900px. The crust is safe for a different reason:
+it sits on the rim, 9px clear of a row's first line, which is also checked.
+
+Three details that are not obvious:
+
+- **The hole has to be recomputed, not computed once.** The layer is
+  `position: fixed`, so the hole is in viewport coordinates, and three
+  things move it: a resize, a scroll, and the card changing height on its
+  own. The butterfly's intro note alone grows the card by about 104px — a
+  hole computed once read 95px tall against a card that settled at 1473px.
+  A `resize` listener, a passive `scroll` listener and a `ResizeObserver` on
+  the card all feed it, and all three are torn down with the layer.
+
+- **Flakes are aimed at the gutters.** A flake over the card is painted and
+  then thrown away by the mask, so placing them uniformly spends most of
+  them on nothing. The card leaves 43% of a 900px window uncovered but only
+  10% of a 390px one, so a phone saw a quarter of the flurry a desktop did
+  (130–300 flake pixels on screen against 390–570). Most of each flake's
+  fall is now steered into a gutter — 595–913 on a phone — and its sway is
+  clamped to that lane, because an unclamped 32px sway in a 20px gutter
+  crosses the mask edge and back three times on the way down, which blinks
+  rather than falls.
+
+- **The crust is a ridge, not beads.** The first version gave each mound its
+  own position, width and opacity at random: they landed with gaps and read
+  as white pills floating above the button. Mounds are now spaced on a step
+  and made wider than the step so they overlap, and the opacity is carried
+  by the strip rather than the mound, so an overlap is invisible instead of
+  a bright seam. The strip clips at 24px from each end — just past the 22px
+  corner radius — so a 102px mound cannot hang off the row into open air.
+  Light mode needs the shadow the ridge casts onto the row below it, since
+  white snow on a pale lilac wallpaper has nothing else to separate it, so
+  the strip reaches 6px into the row to give that shadow somewhere to land.
+
+**Cost.** 34 flakes. Measured on a 390×844 viewport over five seconds, with
+`Performance.getMetrics` task duration:
+
+```
+  0 flakes   14.9% of a core
+ 34 flakes   ~21%
+ 40 flakes   22.6%   (+52%)
+160 flakes   30.1%
+```
+
+`LayoutCount` and `RecalcStyleCount` do not move, so it is raster and
+compositing rather than layout.
+
+Under `prefers-reduced-motion` the crust settles and nothing falls.
+
+**One thing to know if you run the checks out of season.** Both wallpaper
+checks sample the gutter beside the rows, which is exactly where the snow is
+aimed. Between 18 December and 6 January they would measure snow rather than
+artwork — the texture check read a dark L\* spread of 30.2 against its usual
+4.2 — so they hide the falling layer first. The snow checks themselves force
+the window open or shut through the config object rather than trusting the
+calendar, so they exercise the feature in March as well as December.
+
 ### The theme wipe, and dimming
 
 Two things on this page are done by the platform rather than by script, and
@@ -1188,6 +1285,13 @@ four widths, placeholder URLs left behind, plain email addresses leaking into
 the source, the popup opening, the vCard matching the page link-for-link and
 address-for-address, the no-JS fallback still reaching a link, feed ordering,
 and the JSON-LD parsing.
+
+In season it also guards the snow: both switches, the date gate, the crust
+landing on every row, the clearance between the crust and a row's first
+line, reduced motion leaving the fall unstarted, the fall actually ending —
+and, the one the whole design rests on, that no flake paints inside the
+card. Each forces the window open or shut through the config object rather
+than reading the calendar, so they run the same in March as in December.
 
 The contrast check measures **rendered pixels**, not computed CSS: the rows
 are translucent over a wash, so the number that matters is the colour painted

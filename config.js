@@ -113,6 +113,27 @@ window.LINKTREE_CONFIG = {
   },
 
   /* ---------------------------------------------------------------- */
+  /* Snow, for the weeks around Christmas. Two separate switches, so    */
+  /* the answer to "is it on?" is never buried in a date comparison:    */
+  /*                                                                    */
+  /*   enabled  the master switch. false turns it off outright, on       */
+  /*            every day of the year. Delete the block for the same.    */
+  /*   from/to  the window it may run in, "MM-DD". The window may wrap   */
+  /*            the new year, as this one does. Both ends included.      */
+  /*                                                                    */
+  /* Flakes never cross the card: the falling layer is masked out of it  */
+  /* exactly, because a white flake behind pale text takes dark mode to  */
+  /* 1.0:1 — see "Snow" in the README for the measurement. What you see  */
+  /* over the card is the crust settling along each row's top rim, which */
+  /* sits above the text and cannot touch it. The fall runs once and     */
+  /* then removes itself, like everything else that moves on this page.  */
+  seasonal: {
+    enabled: true,
+    from: "12-18",
+    to: "01-06",
+  },
+
+  /* ---------------------------------------------------------------- */
   /* The main stack of buttons. Order here is the order on the page.   */
   /* `featured: true` gives a link the animated gradient border.       */
   /* `copy: "..."` adds a small copy-to-clipboard button on the right. */

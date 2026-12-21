@@ -1169,6 +1169,19 @@ const contrast = (a, b) => {
       : bad(`icons not in the table: ${missing.join(', ') || '(table or config did not parse)'}`);
   }
 
+  /* Both wallpaper checks below sample the GUTTER beside the rows, which is
+     exactly where the falling snow is aimed (most of each flake's fall is
+     steered into a gutter, because the card masks the rest away). Run them
+     between 18 December and 6 January and they measure snow, not wallpaper:
+     the texture check read a dark L* spread of 30.2 against its usual 6.3,
+     and the drift check 33% against its usual 26-28%. Their subject is the
+     artwork, so take the snow out of frame first. */
+  const hideSnow = (pg) => pg.evaluate(() => {
+    const l = document.querySelector('.snowfall');
+    if (l) l.style.display = 'none';
+  });
+  await hideSnow(page);
+
   /* The wallpaper drifts, and never shows its own edge doing it. The sheet
      is oversized by --wall-bleed precisely so the travel and scale in the
      keyframes cannot pull a corner into frame; get that margin wrong and the
@@ -1264,6 +1277,7 @@ const contrast = (a, b) => {
             : bad(`arriving at ${worstAt}% of the path, only ${worst.toFixed(1)}% of the wallpaper moves in 5s`);
           await page.reload();
           await page.waitForTimeout(2200);
+          await hideSnow(page);
         }
       }
     }
@@ -1277,8 +1291,12 @@ const contrast = (a, b) => {
      similar luminance ratio while light plainly read as the weaker image.
 
      So compare them in CIELAB L*, where the eye actually judges this, on a
-     patch of bare wallpaper beside the rows. Shipped values: the flattened
-     light file read 4.4 against dark's 6.3; the current one reads 6.0. */
+     patch of bare wallpaper beside the rows. The absolute numbers depend on
+     which part of the artwork the drift has brought into the patch at the
+     moment it is sampled -- they are stable to the decimal over repeated
+     runs, but they moved when the pan was retuned, so what the bar tests is
+     the RATIO. Light against dark: the flattened file read 0.70, the
+     current one 1.10. */
   if (PNG) {
     const Lstar = (Y) => Y > 0.008856 ? 116 * Math.pow(Y, 1 / 3) - 16 : 903.3 * Y;
     const texture = async (scheme) => {
@@ -1286,6 +1304,7 @@ const contrast = (a, b) => {
       const t = await ctx.newPage();
       await t.goto(PAGE);
       await t.waitForTimeout(2800);
+      await hideSnow(t);
       const box = await t.evaluate(() => {
         const r = document.querySelectorAll('.link')[2].getBoundingClientRect();
         return { x: Math.round(r.right + 40), y: Math.round(r.y - 60), width: 280, height: 220 };
@@ -1302,7 +1321,7 @@ const contrast = (a, b) => {
     };
     const lt = await texture('light'), dk = await texture('dark');
     /* 0.8 of dark, which sits between the two files rather than at a round
-       number: the flattened one was 0.70 of dark, this one is 0.95. */
+       number: the flattened one was 0.70 of dark, this one is 1.10. */
     lt >= dk * 0.8
       ? ok(`light wallpaper is as textured as dark (L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)})`)
       : bad(`the light wallpaper is flat beside the dark one: L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)}`);
@@ -2059,6 +2078,172 @@ const contrast = (a, b) => {
   ours.length ? bad('console/page errors: ' + ours.map((n) => n.text).join(' | '))
               : ok('no console or page errors');
   await page.close();
+
+  /* ------------------------------------------------------------------ *
+   * Snow (config.seasonal)                                              *
+   *                                                                     *
+   * Every one of these forces the window open or shut rather than       *
+   * trusting the calendar: run on 20 December and the page really is    *
+   * snowing, run on 20 March and it is not, so a suite that took the    *
+   * date as it found it would quietly stop exercising the feature for   *
+   * eleven months of the year. The override goes in through the config  *
+   * object -- data the page already reads -- so index.html carries no   *
+   * hook that exists only for the tests.                                *
+   * ------------------------------------------------------------------ */
+  const seasonInit = (seasonal) => `
+    (function () {
+      var held;
+      Object.defineProperty(window, 'LINKTREE_CONFIG', {
+        configurable: true,
+        get: function () { return held; },
+        set: function (v) { v.seasonal = ${JSON.stringify(seasonal)}; held = v; }
+      });
+    })();`;
+  const ALWAYS = { enabled: true, from: '01-01', to: '12-31' };
+
+  const snowPage = async (seasonal, opts = {}) => {
+    const pg = await browser.newPage({
+      viewport: { width: opts.width || 900, height: opts.height || 1400 },
+      colorScheme: opts.scheme || 'dark',
+      reducedMotion: opts.reducedMotion || 'no-preference',
+    });
+    await pg.addInitScript(seasonInit(seasonal));
+    await pg.goto(PAGE);
+    await pg.waitForTimeout(opts.settle == null ? 7000 : opts.settle);
+    return pg;
+  };
+  const snowCounts = (pg) => pg.evaluate(() => ({
+    fall: document.querySelectorAll('.snowfall i').length,
+    strips: document.querySelectorAll('.frost').length,
+    mounds: document.querySelectorAll('.frost i').length,
+    rows: document.querySelectorAll('.links > li').length,
+  }));
+
+  /* The master switch. */
+  {
+    const pg = await snowPage({ enabled: false, from: '01-01', to: '12-31' }, { settle: 4000 });
+    const c = await snowCounts(pg);
+    c.fall === 0 && c.strips === 0
+      ? ok('seasonal.enabled false: no snow, even inside the window')
+      : bad(`seasonal.enabled false still produced ${c.fall} flakes and ${c.strips} crust strips`);
+    await pg.close();
+  }
+
+  /* The date gate. A window that excludes today, written so it excludes it
+     whatever today is: yesterday to yesterday is a single day in the past. */
+  {
+    const y = new Date(Date.now() - 864e5);
+    const mmdd = ('0' + (y.getMonth() + 1)).slice(-2) + '-' + ('0' + y.getDate()).slice(-2);
+    const pg = await snowPage({ enabled: true, from: mmdd, to: mmdd }, { settle: 4000 });
+    const c = await snowCounts(pg);
+    c.fall === 0 && c.strips === 0
+      ? ok(`outside the window (${mmdd} only): no snow`)
+      : bad(`a window of ${mmdd} alone still produced ${c.fall} flakes and ${c.strips} crust strips`);
+    await pg.close();
+  }
+
+  /* Inside the window, both halves are there. */
+  {
+    const pg = await snowPage(ALWAYS);
+    const c = await snowCounts(pg);
+    c.fall > 0 && c.strips === c.rows && c.mounds >= c.rows * 4
+      ? ok(`snowing: ${c.fall} flakes, and a crust on all ${c.strips} link rows (${c.mounds} mounds)`)
+      : bad(`inside the window the snow is incomplete: ${c.fall} flakes, ` +
+            `${c.strips} crust strips for ${c.rows} rows, ${c.mounds} mounds`);
+    await pg.close();
+  }
+
+  /* The one that the whole design rests on: a white flake behind pale body
+     text takes dark mode to 1.0:1, so the falling layer is masked out of the
+     card and NOTHING of it may paint inside. Compare the card with the layer
+     shown and hidden -- but hide the typed tagline first, because it retypes
+     itself on a setTimeout that pausing CSS animations does not stop, and it
+     alone accounted for every "leaking" pixel the first version of this
+     test reported. */
+  for (const scheme of ['dark', 'light'])
+    for (const width of [390, 900]) {
+      if (!PNG) { console.log('  ! pngjs not installed, skipping the mask check'); continue; }
+      const pg = await snowPage(ALWAYS, { scheme, width, height: width === 390 ? 844 : 1400 });
+      await pg.evaluate(() => {
+        document.getAnimations().forEach((a) => a.pause());
+        const t = document.querySelector('.tagline--typed');
+        if (t) t.style.visibility = 'hidden';
+      });
+      await pg.waitForTimeout(250);
+      const card = await pg.evaluate(() => {
+        const q = document.querySelector('.card').getBoundingClientRect();
+        return [q.left, q.top, q.width, q.height].map(Math.round);
+      });
+      const on = PNG.sync.read(await pg.screenshot());
+      await pg.evaluate(() => {
+        const l = document.querySelector('.snowfall');
+        if (l) l.style.visibility = 'hidden';
+      });
+      await pg.waitForTimeout(250);
+      const off = PNG.sync.read(await pg.screenshot());
+      const [cx, cy, cw, ch] = card;
+      let inside = 0, outside = 0;
+      for (let y = 0; y < on.height; y++)
+        for (let x = 0; x < on.width; x++) {
+          const i = (on.width * y + x) * 4;
+          const d = Math.max(Math.abs(on.data[i] - off.data[i]),
+                             Math.abs(on.data[i + 1] - off.data[i + 1]),
+                             Math.abs(on.data[i + 2] - off.data[i + 2]));
+          if (d <= 6) continue;
+          if (x >= cx && x < cx + cw && y >= cy && y < cy + ch) inside++; else outside++;
+        }
+      inside <= 40
+        ? ok(`${scheme} ${width}px — no flake paints inside the card (${inside} px; ${outside} outside it)`)
+        : bad(`${scheme} ${width}px — ${inside} px of flake paint INSIDE the card: the mask that ` +
+              'keeps white snow off pale body text is not cutting the card out of the falling layer');
+      await pg.close();
+    }
+
+  /* The crust settles on the rim ABOVE the first glyph, so it cannot touch
+     text in any theme -- but check the gap rather than assert it. */
+  for (const scheme of ['dark', 'light']) {
+    const pg = await snowPage(ALWAYS, { scheme });
+    const gap = await pg.evaluate(() => {
+      let worst = Infinity;
+      document.querySelectorAll('.links > li').forEach((li) => {
+        const strip = li.querySelector('.frost');
+        const text = li.querySelector('.link__label') || li.querySelector('.link__desc');
+        if (!strip || !text) return;
+        worst = Math.min(worst, text.getBoundingClientRect().top -
+                                strip.getBoundingClientRect().bottom);
+      });
+      return Math.round(worst);
+    });
+    gap >= 6
+      ? ok(`${scheme} — the crust clears the first line of a row by ${gap}px`)
+      : bad(`${scheme} — the crust comes within ${gap}px of a row's first line, and white ` +
+            'snow over body text is what the whole mask exists to prevent');
+    await pg.close();
+  }
+
+  /* Reduced motion keeps the crust -- it is the legible, resting state --
+     and never starts the fall. */
+  {
+    const pg = await snowPage(ALWAYS, { reducedMotion: 'reduce', settle: 4000 });
+    const c = await snowCounts(pg);
+    c.fall === 0 && c.strips === c.rows
+      ? ok(`reduced motion: the crust settles on all ${c.strips} rows, nothing falls`)
+      : bad(`reduced motion produced ${c.fall} falling flakes (want 0) and ` +
+            `${c.strips} crust strips (want ${c.rows})`);
+    await pg.close();
+  }
+
+  /* It must finish. The page's grammar everywhere else is play once, then
+     rest; a flurry that never stops would be the one thing on it that does
+     not, and it would keep compositing for as long as the tab is open. */
+  {
+    const pg = await snowPage(ALWAYS, { settle: 16000 });
+    const left = await pg.evaluate(() => document.querySelectorAll('.snowfall').length);
+    left === 0
+      ? ok('the fall ends and takes its layer out of the document')
+      : bad('the falling layer is still in the document 16s in — it never stops');
+    await pg.close();
+  }
 
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
