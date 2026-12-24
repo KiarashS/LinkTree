@@ -65,6 +65,21 @@ window.LINKTREE_CONFIG = {
     initials: "K",
     // Small pill under your name. Set to "" to hide.
     status: "Available for interesting work",
+    // Optional end date for that pill, "YYYY-MM-DD", the last day included.
+    // After it the pill simply is not there — an availability notice is the
+    // kind of thing that goes on being shown months after it stopped being
+    // true, and you are the last person to notice, because you never read
+    // your own page.
+    //
+    // Leave it "" (or delete the line) and the pill stays until you clear
+    // `status` above by hand. That is the default.
+    //
+    //   statusUntil: "2027-03-31",   // gone from 1 April
+    //   statusUntil: "",             // stays until you turn it off
+    //
+    // A date that is not in that exact shape is ignored and the pill stays,
+    // because a pill that vanishes over a typo is very hard to diagnose.
+    statusUntil: "",
     location: "",
   },
 

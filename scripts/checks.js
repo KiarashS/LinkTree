@@ -17,6 +17,7 @@ const fs = require('fs');
 const os = require('os');
 
 const PAGE = 'file://' + path.resolve(__dirname, '..', 'index.html');
+const OG_FILE = path.resolve(__dirname, '..', 'og.jpg');
 const WIDTHS = [320, 390, 430, 900];
 const MIN_CONTRAST = 4.5;          // WCAG AA for normal-size text
 /* Everything painted in the muted ink. They sit on different surfaces — a
@@ -2078,6 +2079,139 @@ const contrast = (a, b) => {
   ours.length ? bad('console/page errors: ' + ours.map((n) => n.text).join(' | '))
               : ok('no console or page errors');
   await page.close();
+
+  /* ------------------------------------------------------------------ *
+   * The availability pill's end date                                    *
+   *                                                                     *
+   * Four cases, because the interesting ones are the two that must NOT  *
+   * hide the pill: no end date at all (it stays until `status` is        *
+   * cleared by hand -- the default), and a date in a shape the page does *
+   * not understand (ignored, because a pill that vanishes over a typo is *
+   * far harder to diagnose than one that lingers a day).                 *
+   * ------------------------------------------------------------------ */
+  {
+    const d = (offsetDays) => {
+      const t = new Date(Date.now() + offsetDays * 864e5);
+      return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) +
+             '-' + ('0' + t.getDate()).slice(-2);
+    };
+    const pillWith = async (statusUntil) => {
+      const pg = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'dark' });
+      await pg.addInitScript(`(function () {
+        var held;
+        Object.defineProperty(window, 'LINKTREE_CONFIG', {
+          configurable: true,
+          get: function () { return held; },
+          set: function (v) {
+            v.profile.status = 'Available for interesting work';
+            v.profile.statusUntil = ${JSON.stringify(statusUntil)};
+            held = v;
+          }
+        });
+      })();`);
+      await pg.goto(PAGE);
+      await pg.waitForTimeout(2500);
+      const shown = await pg.evaluate(() =>
+        [].slice.call(document.querySelectorAll('.badge'))
+          .some((b) => /Available for interesting work/.test(b.textContent)));
+      await pg.close();
+      return shown;
+    };
+
+    const cases = [
+      ['',               true,  'no end date: the pill stays until `status` is cleared'],
+      [d(+30),           true,  'an end date 30 days off: the pill is shown'],
+      [d(0),             true,  'the last day itself: the pill is still shown'],
+      [d(-1),            false, 'the day after it expired: the pill is gone'],
+      /* Today's own year-and-month, which is a PREFIX of today's date and
+         therefore sorts strictly below it as a string. That matters: the
+         obvious malformed value, "31/03/2027", sorts above today's date and
+         so leaves the pill up whether the shape is checked or not -- the
+         first version of this case passed with the guard deleted. A
+         year-month typo fails closed without the guard, so it tests it. */
+      [d(0).slice(0, 7), true,  'a date in the wrong shape is ignored, pill stays'],
+    ];
+    for (const [until, want, what] of cases) {
+      const got = await pillWith(until);
+      got === want
+        ? ok(`status pill — ${what}`)
+        : bad(`status pill — ${what}: statusUntil ${JSON.stringify(until)} ` +
+              `${got ? 'showed' : 'hid'} the pill, wanted it ${want ? 'shown' : 'hidden'}`);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The social preview card                                             *
+   *                                                                     *
+   * og.jpg is what Slack, WhatsApp, LinkedIn and X render when the link  *
+   * is shared, and it is the one part of this page nobody ever looks at. *
+   * The card this replaced had drifted two redesigns behind: a circular  *
+   * avatar, the photo with its black letterbox bars still in it, and the *
+   * old purple-and-grid wallpaper -- none of which broke a check,        *
+   * because nothing checked it. So: render the card again through the    *
+   * generator's own code and compare it with the committed file.         *
+   * ------------------------------------------------------------------ */
+  {
+    const cp = require('child_process');
+    const os = require('os');
+    const fsx = require('fs');
+    const og = require('./og.js');
+    const tmpPng = path.join(os.tmpdir(), 'og-committed-' + process.pid + '.png');
+    const haveMagick = cp.spawnSync('convert', [OG_FILE, tmpPng]).status === 0;
+
+    if (!PNG || !haveMagick) {
+      console.log('  ! ' + (!PNG ? 'pngjs' : 'ImageMagick') + ' not available, skipping the preview card');
+    } else {
+      const pg = await browser.newPage({
+        viewport: { width: og.W, height: og.H },
+        colorScheme: 'dark',
+        reducedMotion: 'reduce',
+      });
+      await pg.goto(PAGE);
+      await pg.waitForSelector('.avatar', { state: 'attached' });
+      await pg.waitForTimeout(1200);
+      const meta = await pg.evaluate(og.compose);
+      await pg.waitForTimeout(600);
+      const fresh = PNG.sync.read(await pg.screenshot({ type: 'png' }));
+      await pg.close();
+
+      const shipped = PNG.sync.read(fsx.readFileSync(tmpPng));
+      fsx.unlinkSync(tmpPng);
+
+      if (shipped.width !== og.W || shipped.height !== og.H) {
+        bad(`og.jpg is ${shipped.width}x${shipped.height}, but the page's og:image:width ` +
+            `and :height promise ${og.W}x${og.H}`);
+      } else {
+        /* Mean absolute difference per channel, not an exact match: og.jpg is
+           a JPEG and this is a PNG of the same scene, so a few levels of
+           codec noise are expected. A card that has fallen behind the page
+           is not a few levels out -- the stale one measured 44.4. */
+        let sum = 0;
+        for (let i = 0; i < fresh.data.length; i += 4)
+          sum += Math.abs(fresh.data[i] - shipped.data[i]) +
+                 Math.abs(fresh.data[i + 1] - shipped.data[i + 1]) +
+                 Math.abs(fresh.data[i + 2] - shipped.data[i + 2]);
+        const mad = sum / (fresh.width * fresh.height * 3);
+        mad <= 6
+          ? ok(`the preview card matches the page (mean difference ${mad.toFixed(1)}/255)`)
+          : bad(`og.jpg no longer looks like the page (mean difference ${mad.toFixed(1)}/255) — ` +
+                'it is what everyone sees when the link is shared; run `node scripts/og.js`');
+      }
+
+      /* The alt text is read aloud in place of the card, and it had fallen
+         behind too: it named three roles when config.js listed four. */
+      /* From the file, not from `page`: that page is closed by this point,
+         and og:image:alt is a static meta tag, so the file is the source. */
+      const head = fsx.readFileSync(path.resolve(__dirname, '..', 'index.html'), 'utf8');
+      const m = head.match(/<meta property="og:image:alt" content="([^"]*)"/);
+      const alt = m ? m[1] : '';
+      const missing = meta.roles.filter((r) => !alt.includes(r));
+      missing.length === 0
+        ? ok(`og:image:alt names all ${meta.roles.length} roles on the card`)
+        : bad(`og:image:alt does not mention ${missing.join(', ')} — it describes the card ` +
+              'for anyone who cannot see it, so it has to list what the card shows');
+    }
+  }
 
   /* ------------------------------------------------------------------ *
    * Snow (config.seasonal)                                              *

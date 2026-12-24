@@ -21,7 +21,7 @@
 <meta property="og:url" content="https://links.kiarashs.ir/" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://links.kiarashs.ir/og.jpg" />
-<meta property="og:image:alt" content="Kiarash Soleimanzadeh — Researcher, ML/AI Enthusiast, Senior Software Engineer" />
+<meta property="og:image:alt" content="Kiarash Soleimanzadeh — Researcher, ML/AI Enthusiast, Senior Software Engineer, Blogger" />
 <link rel="canonical" href="https://links.kiarashs.ir/" />
 
 <!-- Mobile browser chrome. Kept in sync with the chosen theme in JS. -->
@@ -2490,8 +2490,28 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         '</p>';
     }
 
+    /* The availability pill can be given an end date, because "Available
+       for interesting work" is exactly the kind of line that goes on being
+       displayed long after it stopped being true -- and the person it is
+       wrong about is the last to notice, since they never read their own
+       page. With no `statusUntil` the pill stays until `status` is cleared
+       by hand, which is the default and what most people want.
+
+       A malformed date is ignored rather than obeyed. Hiding the pill
+       because of a typo is a worse failure than showing it a day longer,
+       and a silently missing pill is near-impossible to diagnose. */
+    var statusLive = true;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(profile.statusUntil || '')) {
+      var now = new Date();
+      var today = now.getFullYear() + '-' +
+                  ('0' + (now.getMonth() + 1)).slice(-2) + '-' +
+                  ('0' + now.getDate()).slice(-2);
+      statusLive = today <= profile.statusUntil;   /* the last day counts */
+    }
+
     var badges = '';
-    if (profile.status)   badges += '<span class="badge"><span class="dot"></span>' + esc(profile.status) + '</span>';
+    if (profile.status && statusLive)
+      badges += '<span class="badge"><span class="dot"></span>' + esc(profile.status) + '</span>';
     if (profile.location) badges += '<span class="badge">' + svg('pin') + esc(profile.location) + '</span>';
 
     var html = '<section class="profile">' +

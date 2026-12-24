@@ -49,12 +49,13 @@ dependencies, no tracking — just three files you can drop on any static host.
 | `index.html` | Layout, styles and rendering logic. Rarely needs touching. |
 | `avatar.jpg` | Your photo, served from here rather than a third party. |
 | `favicons/` | Tab icon, shared with blog.kiarashs.ir. |
-| `og.jpg` | 1200×630 social preview card. |
+| `og.jpg` | 1200×630 social preview card. Generated — see [The social preview card](#the-social-preview-card). |
 | `qr.svg` | QR code for the site, shown in the toolbar's QR panel. |
 | `wallpaper.svg` | Background, light theme. |
 | `wallpaper-night.svg` | Background, dark theme. |
 | `CNAME` | Custom domain for GitHub Pages. |
 | `scripts/checks.js` | Optional dev tooling — see [Checks](#checks). |
+| `scripts/og.js` | Regenerates `og.jpg` from the live page. |
 | `README.md` | This file. |
 
 ## Getting started
@@ -1003,6 +1004,78 @@ also where this page is mostly read, on a phone, outdoors.
 A flatter wallpaper means flatter buttons but a calmer page. Raising these
 makes the glass more dramatic and the text harder to read, in that order.
 
+### The social preview card
+
+`og.jpg` is what Slack, WhatsApp, LinkedIn, Telegram and X render when the
+link is shared. It is also the one part of this page nobody ever looks at,
+which is why the card this replaced had drifted two redesigns behind: it
+still showed a circular avatar, the photo with its black letterbox bars in
+it, and the purple-and-grid wallpaper. Its alt text named three roles when
+`config.js` listed four. None of that broke a check, because nothing checked
+it.
+
+Regenerate it after any visible change:
+
+```
+node scripts/og.js
+```
+
+**The card is not drawn from a template of its own.** It is built *inside*
+`index.html`, out of the page's own elements and classes with the page's
+stylesheet still attached — so the wallpaper, the accent gradient, the
+avatar's frame and radius, the glass pill and every colour come from the
+live page rather than a copy of it. Change the palette, the photo or the
+roles and the card follows. Only the landscape arrangement and the type
+sizes belong to the generator, because a 1200×630 card cannot borrow those
+from a column 512px wide.
+
+Two details:
+
+- **The URL comes from `og:url`, not from `footer.linkLabel`.** The footer
+  points at the main site; a card for `links.kiarashs.ir` that reads
+  `kiarashs.ir` sends people somewhere else.
+- **The pill has no green dot**, though the page's does. A card cannot
+  expire, so a dot on it would still be claiming availability long after
+  the page had stopped — see the next section.
+
+**It has to be reproducible**, because the check regenerates it and compares.
+Everything that moves is stopped and the wallpaper is parked at the start of
+its path rather than wherever it had drifted to. Two runs give byte-identical
+files.
+
+The check compares mean absolute difference per channel rather than
+demanding an exact match, since `og.jpg` is a JPEG and the fresh render is a
+PNG of the same scene. The current card measures **2.4/255**; the stale one
+measures **44.4**; the bar is 6.
+
+### The availability pill's end date
+
+```js
+status: "Available for interesting work",
+statusUntil: "2027-03-31",   // gone from 1 April; "" means it stays
+```
+
+`statusUntil` is optional and the last day is included. Leave it `""` or
+delete the line and the pill stays until you clear `status` by hand — that
+is the default and the original behaviour.
+
+An availability notice is exactly the kind of line that goes on being shown
+months after it stopped being true, and the person it is wrong about is the
+last to notice, because they never read their own page.
+
+**A date in the wrong shape is ignored and the pill stays.** Hiding it over
+a typo is the worse failure: a pill that lingers a day is obvious, a pill
+that silently vanished is very hard to diagnose.
+
+Five checks cover it, and the two that matter most are the ones that must
+*not* hide the pill — no end date at all, and a malformed date. The
+malformed case is subtle: the obvious bad value, `"31/03/2027"`, sorts
+*above* today's date as a string, so it leaves the pill up whether or not
+the shape is checked, and the first version of that check passed with the
+guard deleted. It now uses today's own year-and-month, which is a prefix of
+today's date and so sorts strictly below it — that fails closed without the
+guard, so it actually tests it.
+
 ### Snow
 
 Off by default outside winter, and removable outright. Two switches, kept
@@ -1285,6 +1358,10 @@ four widths, placeholder URLs left behind, plain email addresses leaking into
 the source, the popup opening, the vCard matching the page link-for-link and
 address-for-address, the no-JS fallback still reaching a link, feed ordering,
 and the JSON-LD parsing.
+
+It also guards the social preview card against drifting away from the page,
+the roles in its alt text, and the five cases of the availability pill's end
+date.
 
 In season it also guards the snow: both switches, the date gate, the crust
 landing on every row, the clearance between the crust and a row's first
