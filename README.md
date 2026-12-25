@@ -292,6 +292,39 @@ chosen *for* caps, which have no descenders and need the extra
 letter-spacing to breathe; lowercase at those values looks undersized and
 loosely set. It is 13px at `.005em` now.
 
+**The tap ripple.** Three rings spread from the point a reader touches,
+0.9s each on `cubic-bezier(.2, .6, .35, 1)`, starting at 0, 340 and 820ms
+and fading from 0.60, 0.40 and 0.25 — blog.kiarashs.ir's own timings, sizes
+and opacities.
+
+The blog spreads them when its butterfly **lands**. Lifted as-is, that puts
+them in the busiest instant on this page: the intro note opens at the same
+moment and pushes everything below it down by 104px at 900px and 162px at
+320px, over 700ms. Measured against that, the rings could not be isolated at
+400ms at all — the note's growth dominated the frame at 5.95% against the
+rings' 0.21%. The note also already says *something happened here*, and says
+what. On a tap, nothing else is moving, the reader caused it, and it marks
+where their finger went, which the page had no feedback for at all.
+
+The layer is `position: fixed` on the body rather than inside the card: the
+outermost ring is 84px across and the card would clip it, and a fixed layer
+outside the flow cannot widen the page at any width. It is `aria-hidden`,
+`pointer-events: none` so it cannot swallow the tap that made it, and it
+takes itself out of the document at 1800ms — without that, a page tapped
+twenty times would carry twenty dead layers.
+
+**The ring has a different colour on each theme**, and the measurement that
+settled it is worth knowing. The butterfly's gold is right on the dark theme
+and nearly invisible on the light one. In plain sRGB that does not show at
+all: the gold reads a peak step of 63 against the light backdrop and 61
+against the dark, which says parity. In CIELAB L\*, where the eye judges
+lightness, the gold clears the perceptual threshold on **99 pixels** of ring
+in light against **931** in dark — a channel step near white is worth far
+less than the same step near black. The light theme uses a deep amber, which
+clears it on 1099 for a mean of 7.9 L\* against dark's 8.7. The check
+measures the ratio, not the absolutes: the amber reads about 0.88 and the
+gold 0.38, so its bar sits between the two rather than at a round number.
+
 Three things in it are less obvious than they look:
 
 **Where it lands.** The perch comes from a `Range` over the accent span's

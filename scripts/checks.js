@@ -1149,6 +1149,234 @@ const contrast = (a, b) => {
     await rm.close();
   }
 
+  /* ------------------------------------------------------------------ *
+   * The tap ripple                                                      *
+   *                                                                     *
+   * Three rings from the point a reader touched. Measured with the note  *
+   * dropped through the config, because a click opens the note too and   *
+   * the note is far the louder of the two: with it up, 52% of the crop   *
+   * differs and the rings cannot be isolated at all.                     *
+   * ------------------------------------------------------------------ */
+  {
+    const NO_NOTE = `(function () {
+      var held;
+      Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
+        get: function () { return held; },
+        set: function (v) { delete v.profile.butterflyNote; held = v; } });
+    })();`;
+
+    const rippled = async (opts) => {
+      const pg = await browser.newPage({
+        viewport: { width: 760, height: 900 },
+        colorScheme: opts.scheme || 'dark',
+        reducedMotion: opts.reducedMotion,
+        deviceScaleFactor: opts.deviceScaleFactor,
+      });
+      await pg.addInitScript(NO_NOTE);
+      await pg.goto(PAGE);
+      await pg.waitForSelector('.butterfly');
+      for (let t = 0; t < 90; t++) {
+        if (await pg.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await pg.waitForTimeout(100);
+      }
+      /* The typed tagline retypes on a setTimeout, which pausing CSS
+         animations does not stop, and it sits directly under the name this
+         crop is centred on. Left in, it reads as 1.5% of changed frame at
+         1900ms, when the rings are long gone. */
+      await pg.addStyleTag({ content: '.tagline--typed { visibility: hidden !important; }' });
+      await pg.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+      return pg;
+    };
+    const bugAt = (pg) => pg.evaluate(() => {
+      const r = document.querySelector('.butterfly').getBoundingClientRect();
+      return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2),
+               w: Math.round(r.width), h: Math.round(r.height) };
+    });
+
+    /* --- it appears, and it goes away again --- */
+    {
+      const pg = await rippled({});
+      const bug = await bugAt(pg);
+      await pg.mouse.click(bug.cx, bug.cy);
+      const up = await pg.evaluate(() => {
+        const l = document.querySelector('.bf-ripple');
+        return l ? { rings: l.children.length, hidden: l.getAttribute('aria-hidden'),
+                     fixed: getComputedStyle(l).position,
+                     through: getComputedStyle(l).pointerEvents } : null;
+      });
+      up && up.rings === 3 && up.hidden === 'true' && up.fixed === 'fixed' && up.through === 'none'
+        ? ok('a tap spreads three rings, out of the flow and out of the way')
+        : bad(`tap ripple: ${JSON.stringify(up)}`);
+
+      /* The last ring starts at 820ms and runs 900ms; the layer goes at
+         1800. A layer that is never taken out would leave one behind per
+         tap, for as long as the page is open. */
+      await pg.waitForTimeout(2100);
+      const left = await pg.$$eval('.bf-ripple', (n) => n.length);
+      left === 0
+        ? ok('the rings take their layer out of the document afterwards')
+        : bad(`${left} ripple layer(s) left behind 2.1s after the tap`);
+      await pg.close();
+    }
+
+    /* --- it lands on the tap, not on the butterfly --- */
+    {
+      const pg = await rippled({});
+      const bug = await bugAt(pg);
+      /* Off centre, but well inside the butterfly. Its 10px hit pad is a
+         pseudo-element in the butterfly's own rotated frame, so a point
+         just past the corner of the axis-aligned box is NOT on it — an
+         earlier version tapped there and hit the name instead. */
+      const tx = bug.cx + Math.round(bug.w / 4);
+      const ty = bug.cy + Math.round(bug.h / 4);
+      await pg.mouse.click(tx, ty);
+      const at = await pg.evaluate(() => {
+        const l = document.querySelector('.bf-ripple');
+        return l ? { x: Math.round(parseFloat(l.style.left)), y: Math.round(parseFloat(l.style.top)) } : null;
+      });
+      at && Math.abs(at.x - tx) <= 1 && Math.abs(at.y - ty) <= 1
+        ? ok(`the rings spread from the tap itself, not the butterfly's middle`)
+        : bad(`tapped ${tx},${ty} but the rings are at ${JSON.stringify(at)} ` +
+              `(the butterfly's middle is ${bug.cx},${bug.cy})`);
+      await pg.close();
+    }
+
+    /* --- a keyboard press has no point, so it uses the butterfly's ---
+       This one keeps the note. Without it the butterfly is decoration: an
+       aria-hidden span with no tabindex, which is the honest markup for
+       something a reader cannot act on, and which nothing can focus. The
+       note opening does not matter here — this reads where the layer was
+       put, not what the frame looks like. */
+    {
+      const pg = await browser.newPage({ viewport: { width: 760, height: 900 }, colorScheme: 'dark' });
+      await pg.goto(PAGE);
+      await pg.waitForSelector('.butterfly');
+      for (let t = 0; t < 90; t++) {
+        if (await pg.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await pg.waitForTimeout(100);
+      }
+      const bug = await bugAt(pg);
+      await pg.evaluate(() => document.querySelector('.butterfly').focus());
+      await pg.keyboard.press('Enter');
+      const at = await pg.evaluate(() => {
+        const l = document.querySelector('.bf-ripple');
+        return l ? { x: Math.round(parseFloat(l.style.left)), y: Math.round(parseFloat(l.style.top)) } : null;
+      });
+      at && Math.abs(at.x - bug.cx) <= 2 && Math.abs(at.y - bug.cy) <= 2
+        ? ok('a keyboard press spreads them from the butterfly itself')
+        : bad(`Enter put the rings at ${JSON.stringify(at)}, ` +
+              `want the butterfly's middle ${bug.cx},${bug.cy}`);
+      await pg.close();
+    }
+
+    /* --- the ring reads as strongly on one theme as on the other ---
+       In plain sRGB the butterfly's gold measures 63 against the light
+       backdrop and 61 against the dark one, which says parity and is wrong:
+       a channel step near white is worth far less than the same step near
+       black. In L* the gold cleared the threshold on 99 pixels of ring in
+       light against 931 in dark — it was all but invisible, and nothing
+       here could see that. So this is measured where the eye measures. */
+    if (PNG) {
+      const lin = (c) => { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; };
+      const L = (d, i) => {
+        const Y = .2126 * lin(d[i]) + .7152 * lin(d[i + 1]) + .0722 * lin(d[i + 2]);
+        return Y > .008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y;
+      };
+      const strength = async (scheme) => {
+        /* At device pixel ratio 2, so the pixel counts mean the same as the
+           ones this bar was set from. At 1 they are a quarter of them. */
+        const pg = await rippled({ scheme, deviceScaleFactor: 2 });
+        const bug = await bugAt(pg);
+        const clip = { x: bug.cx - 90, y: bug.cy - 90, width: 180, height: 180 };
+        const before = PNG.sync.read(await pg.screenshot({ clip }));
+        await pg.mouse.click(bug.cx, bug.cy);
+        /* Hold the first ring partway out and still everything else, so the
+           reading is the ring and nothing but. */
+        await pg.evaluate(() => document.getAnimations().forEach((a) => {
+          if (/bf-ring/.test(a.animationName || '')) { a.pause(); a.currentTime = 150; } else a.pause();
+        }));
+        await pg.waitForTimeout(120);
+        const after = PNG.sync.read(await pg.screenshot({ clip }));
+        await pg.close();
+        let n = 0, sum = 0;
+        for (let i = 0; i < before.data.length; i += 4) {
+          const d = Math.abs(L(after.data, i) - L(before.data, i));
+          if (d > 1) { n++; sum += d; }
+        }
+        return { px: n, mean: n ? sum / n : 0 };
+      };
+      const d = await strength('dark');
+      const l = await strength('light');
+      const ratio = d.mean ? l.mean / d.mean : 0;
+      /* About 0.88 as it stands; the gold that was all but invisible reads
+         0.38 here, so the bar sits between the two rather than at a round
+         number. */
+      ratio >= 0.75 && l.px > 600
+        ? ok(`the rings read alike on both themes (light ${l.mean.toFixed(1)} L*, dark ${d.mean.toFixed(1)})`)
+        : bad(`the ripple is weaker on light: ${l.mean.toFixed(1)} L* over ${l.px}px ` +
+              `against dark's ${d.mean.toFixed(1)} over ${d.px}px (ratio ${ratio.toFixed(2)})`);
+    }
+
+    /* --- reduced motion: no rings at all --- */
+    {
+      const pg = await rippled({ reducedMotion: 'reduce' });
+      const bug = await bugAt(pg);
+      await pg.mouse.click(bug.cx, bug.cy);
+      /* Two guards, and they have to be checked apart. The script's own
+         `still` flag stops the layer being made at all, and the CSS hides
+         one if it exists. Asserting only "no rings on screen" passes with
+         the CSS deleted, because the script got there first — which is
+         exactly what the first version of this check did. The CSS is not
+         dead: `still` is read once at load, so a reader who turns the
+         setting on afterwards is left to the stylesheet. */
+      const made = await pg.$$eval('.bf-ripple', (n) => n.length);
+      const hidden = await pg.evaluate(() => {
+        const l = document.createElement('div');
+        l.className = 'bf-ripple';
+        l.innerHTML = '<i></i><i></i><i></i>';
+        document.body.appendChild(l);
+        const d = getComputedStyle(l).display;
+        l.remove();
+        return d;
+      });
+      made === 0 && hidden === 'none'
+        ? ok('reduced motion: no rings made, and the stylesheet hides one anyway')
+        : bad(`reduced motion: the script made ${made} layer(s), ` +
+              `and the stylesheet gives one display:${hidden} (want none)`);
+      await pg.close();
+    }
+
+    /* --- a ring near the edge cannot widen the page --- */
+    {
+      const pg = await browser.newPage({ viewport: { width: 320, height: 800 }, colorScheme: 'dark' });
+      await pg.addInitScript(NO_NOTE);
+      await pg.goto(PAGE);
+      await pg.waitForSelector('.butterfly');
+      for (let t = 0; t < 90; t++) {
+        if (await pg.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
+        await pg.waitForTimeout(100);
+      }
+      /* Tapped hard against the right edge, where the outermost ring is
+         84px across and half of it is off-screen. */
+      await pg.evaluate(() => {
+        const bug = document.querySelector('.butterfly');
+        bug.dispatchEvent(new MouseEvent('click', {
+          bubbles: true, detail: 1,
+          clientX: window.innerWidth - 2, clientY: 200,
+        }));
+      });
+      await pg.waitForTimeout(400);
+      const over = await pg.evaluate(() => ({
+        w: document.documentElement.scrollWidth,
+        c: document.documentElement.clientWidth,
+      }));
+      over.w <= over.c
+        ? ok('320px — a ring at the edge does not widen the page')
+        : bad(`a ring at the edge widened the page to ${over.w} in a ${over.c} viewport`);
+      await pg.close();
+    }
+  }
+
   /* Every icon a chip asks for has to be one the page actually has. svg()
      falls back to the generic link glyph for a name it does not know, which
      is right at runtime — a typo in config.js should not break the page —

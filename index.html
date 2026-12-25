@@ -128,6 +128,18 @@
      color-mix so a custom accent in config.js still flows through. */
   --accent-ink-from: color-mix(in srgb, var(--accent-from) 82%, #0a0a20);
   --accent-ink-to:   color-mix(in srgb, var(--accent-to) 50%, #052b38);
+  /* The tap ripple's ink. The butterfly's own gold is right on the dark
+     theme and nearly invisible on this one: a 1.5px line of #fbbf24 on a
+     pale lavender backdrop has almost no contrast. A deeper amber keeps it
+     the butterfly's colour while giving the line something to sit against.
+     Both values were tuned by measuring the ring in CIELAB L*, where the
+     eye judges lightness. In plain sRGB the gold reads 63 against this
+     backdrop and 61 against the dark one -- near parity, and wrong, because
+     a channel step near white is worth far less than the same step near
+     black. In L* the gold clears the perceptual threshold on 99 pixels of
+     ring here against 931 on the dark theme. This amber clears it on 1099,
+     for a mean of 7.9 L* against the dark theme's 8.7. */
+  --bf-ripple-ink: rgba(120, 70, 5, .95);
 
   --radius:     22px;
   --radius-lg:  34px;
@@ -190,6 +202,7 @@
 /* Dark palette — declared twice so the toggle wins in both directions. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --bf-ripple-ink: rgba(251, 191, 36, .9);
     --bg:            #090c14;
     --bg-deep:       #05070d;
     --surface:       rgba(255, 255, 255, 0.045);
@@ -240,6 +253,7 @@
   }
 }
 :root[data-theme="dark"] {
+  --bf-ripple-ink: rgba(251, 191, 36, .9);
   --bg:            #090c14;
   --bg-deep:       #05070d;
   --surface:       rgba(255, 255, 255, 0.045);
@@ -904,6 +918,57 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   0%, 40%, 100% { filter: var(--butterfly-glow); }
   11% { filter: drop-shadow(0 0 2px rgba(251, 191, 36, 0.60))
                drop-shadow(0 0 8px rgba(245, 158, 11, 0.30)); }
+}
+
+/* The tap ripple.
+
+   blog.kiarashs.ir spreads three rings from the butterfly when it LANDS.
+   Lifted as-is, that lands here in the busiest instant on the page: the
+   intro note opens at the same moment and pushes everything below it down
+   by 104px at 900px and 162px at 320px, over 700ms. Measured against that,
+   the ripple could not be isolated at all at 400ms — the note's growth
+   dominated the frame at 5.95% against the ripple's 0.21% — and the two
+   motions were fighting over the same spot. The note also already says
+   "something happened here", and says what.
+
+   So the rings moved to the tap. Nothing else is moving then, the reader
+   caused it, and it marks where their finger went — which the page had no
+   feedback for at all. Timings, sizes and opacities are the blog's:
+   38px scaling to 2.2x, 0.9s on its own curve, three rings at 0, 340 and
+   820ms, fading 0.60 / 0.40 / 0.25 — a 1.72s span in total. */
+.bf-ripple {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;      /* must not swallow the tap that made it */
+  z-index: 7;                /* over the card, under the toolbar and modal */
+}
+.bf-ripple i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border-radius: 50%;
+  /* The butterfly's own gold rather than the page accent: the rings come
+     off the butterfly, and the blog's accent IS its butterfly's colour. */
+  border: 1.5px solid var(--bf-ripple-ink);
+  opacity: 0;
+  transform: scale(.35);
+  animation: bf-ring .9s cubic-bezier(.2, .6, .35, 1) forwards;
+}
+.bf-ripple i:nth-child(1) { --ring-a: .60; }
+.bf-ripple i:nth-child(2) { --ring-a: .40; animation-delay: .34s; }
+.bf-ripple i:nth-child(3) { --ring-a: .25; animation-delay: .82s; }
+@keyframes bf-ring {
+  from { transform: scale(.35); opacity: var(--ring-a); }
+  to   { transform: scale(2.2); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bf-ripple { display: none; }
 }
 
 /* Stirred — the blog's own beat, not an invented one. blog.kiarashs.ir has
@@ -3189,6 +3254,42 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         startle = setTimeout(function () { bug.classList.remove('is-stirred'); }, 900);
       }
 
+      /* Three rings from the point that was touched. The blog does this when
+         its butterfly lands; here it answers a tap, which is a moment the
+         page had no feedback for at all, and which nothing else is moving
+         through. Anchored on the pointer rather than on the butterfly, so it
+         marks where the finger actually went -- falling back to the
+         butterfly's centre for a keyboard press, which has no point.
+
+         `position: fixed` on the body, not inside the card: the outermost
+         ring is 84px across and the card would clip it, and a fixed layer
+         outside the flow cannot widen the page at any width. */
+      function ripple(event) {
+        if (still) return;
+        var box = bug.getBoundingClientRect();
+        var x = box.left + box.width / 2;
+        var y = box.top + box.height / 2;
+        /* detail is 0 for a keyboard-activated click, and a real tap on the
+           page's very top-left corner is not worth guarding against. */
+        if (event && event.detail > 0 && (event.clientX || event.clientY)) {
+          x = event.clientX;
+          y = event.clientY;
+        }
+        var layer = document.createElement('div');
+        layer.className = 'bf-ripple';
+        layer.setAttribute('aria-hidden', 'true');
+        layer.style.left = x + 'px';
+        layer.style.top = y + 'px';
+        layer.innerHTML = '<i></i><i></i><i></i>';
+        document.body.appendChild(layer);
+        /* The last ring starts at 820ms and runs 900ms. Taking the layer out
+           afterwards keeps a page tapped twenty times from carrying twenty
+           dead layers. */
+        setTimeout(function () {
+          if (layer.parentNode) layer.parentNode.removeChild(layer);
+        }, 1800);
+      }
+
       function rest() {
         var at = target();
         if (!at) return;
@@ -3331,9 +3432,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         popover.querySelector('.butterfly-note__close')
           .addEventListener('click', closeIntro);
 
-        bug.addEventListener('click', function () {
+        bug.addEventListener('click', function (event) {
           if (!resting) return;
           stir();
+          ripple(event);
           /* While the intro is up the note is already open and in the flow;
              clicking the butterfly closes it rather than toggling a popover
              that is not the thing on screen. */
@@ -3354,7 +3456,11 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
       /* With no note there is no click handler above, but the butterfly is
          still worth reacting to — it just has nothing to say. */
-      if (!popover) bug.addEventListener('click', function () { if (resting) stir(); });
+      if (!popover) bug.addEventListener('click', function (event) {
+        if (!resting) return;
+        stir();
+        ripple(event);
+      });
 
       /* A resting butterfly follows its letter when the page reflows.
 
