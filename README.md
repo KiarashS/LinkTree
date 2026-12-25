@@ -278,6 +278,20 @@ Set `butterfly: false` to drop it entirely. Keep `butterfly: true` but omit
 renders as an `aria-hidden` decoration rather than a button, which is the
 honest markup for something a reader cannot act on.
 
+**The title is set in sentence case**, not in the small-caps label treatment
+the page uses for `.mail__label` and `.posts__head`. Those name a region —
+`WORK`, `PERSONAL`, `MY FREE TIME:` — and caps say *this is what the thing
+below is called*. This one is a question, and a question mark in caps reads
+as shouted; it is also the only genuinely personal prose on the page, where
+UI chrome sits badly. The note title was already half outside that family,
+being the only uppercase label in the accent colour rather than
+`--text-faint`.
+
+The size and tracking moved with the case, and had to. 10.5px at `.07em` was
+chosen *for* caps, which have no descenders and need the extra
+letter-spacing to breathe; lowercase at those values looks undersized and
+loosely set. It is 13px at `.005em` now.
+
 Three things in it are less obvious than they look:
 
 **Where it lands.** The perch comes from a `Range` over the accent span's

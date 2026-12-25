@@ -1111,13 +1111,23 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* Room for the button, so a long title does not run under it. */
 .butterfly-note[data-intro] .butterfly-note__title { padding-right: 26px; }
 
+/* Sentence case, not the small-caps label treatment the page uses for
+   .mail__label and .posts__head. Those name a region -- WORK, PERSONAL,
+   MY FREE TIME: -- and a label in caps says "this is what the thing below
+   is called". This is a question, and a question mark in caps reads as
+   shouted. It is also the only genuinely personal prose on the page, where
+   UI chrome sits badly.
+
+   The size and tracking move with the case, and they have to: 10.5px at
+   .07em was chosen FOR caps, which have no descenders and need the extra
+   letter-spacing to breathe. Lowercase at those values looks undersized and
+   loosely set -- a stray sub-label rather than a question. */
 .butterfly-note__title {
   display: block;
-  margin-bottom: 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  margin-bottom: 5px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
   color: var(--accent-ink-to);
 }
 .butterfly-note__text {
