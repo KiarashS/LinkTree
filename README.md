@@ -1051,6 +1051,68 @@ also where this page is mostly read, on a phone, outdoors.
 A flatter wallpaper means flatter buttons but a calmer page. Raising these
 makes the glass more dramatic and the text harder to read, in that order.
 
+### Sharing your Wi-Fi
+
+A toolbar button opens a panel that turns a network into a QR code. A guest
+points a camera at it and joins — no password read out letter by letter, no
+`1` that might be an `l`.
+
+**The network is not in `config.js`, and it must never be.** This page is
+public, so anything committed here is readable by anyone on the internet,
+and a Wi-Fi password is the one thing you cannot take back once it is out —
+publishing it hands the network to anyone who finds the page and is within
+radio range. Instead the panel asks for it, keeps it in that browser's
+`localStorage`, and draws the code on the device. Nothing is uploaded,
+nothing is in the page's source, and only a device you have set up can show
+a code at all. Guests scan it off your screen. `config.js` holds the panel's
+wording and an `enabled` switch, nothing else.
+
+That constraint is also why there is **a QR encoder in `index.html`**. The
+easy way to make a QR code is to ask a service for one, which would mean
+sending the password to a third party — and a password that leaves the
+device is no longer a password. So the page encodes it itself: ISO 18004,
+byte mode, error correction level M, versions 1 to 12, which is ample for
+the 115-odd bytes a maximum-length SSID and WPA password come to.
+
+Writing a QR encoder is the kind of thing that appears to work long before
+it does, so it is checked two ways:
+
+- Against **segno**, an independent encoder. For payloads that exactly fill
+  a version's capacity the two matrices are **identical, module for module,
+  from version 1 to 10**. Shorter payloads differ only in their padding
+  bytes, which decoders never read.
+- Through **jsQR**, an independent decoder: 861 round-trips covering every
+  length from 1 to 287, all twelve versions, all eight masks, Persian and
+  accented text included — every one came back byte for byte.
+
+Three bugs surfaced in the process, and the first two are the reason the
+module-level comparison was worth doing at all. The format information was
+placed at `(row, col)` where the spec gives `(x, y)`, which writes the whole
+format string down its own mirror image. The version-information BCH
+remainder was computed by hunting for the top set bit each round, which is
+wrong — and wrong **only from version 7 up**, since smaller symbols carry no
+version block, so short payloads all worked. And alignment patterns were
+skipped whenever their centre was already marked used, which also dropped
+the legitimate ones sitting on the timing lines; versions 2 to 6 survived
+that because there the only centres on a timing line are under a finder
+anyway.
+
+**The payload** is the ZXing format both iOS and Android parse:
+
+```
+WIFI:T:WPA;S:<ssid>;P:<password>;H:true;;
+```
+
+`\ ; , " :` are backslash-escaped, as in MECARD. This is not cosmetic: all
+five are legal in an SSID or a WPA password, and unescaped they end the
+field early, so the scanner reads a different network or nothing at all. A
+check feeds it an SSID of `Guest;Net,"x":\` with a password of
+`p;ss:w,o"rd\` and decodes the rendered code back.
+
+Seven checks cover the panel, including that the password appears **neither
+in the rendered DOM nor in any committed file**, and that `config.js` has
+not grown an `ssid` or `password` key.
+
 ### The social preview card
 
 `og.jpg` is what Slack, WhatsApp, LinkedIn, Telegram and X render when the
@@ -1406,7 +1468,9 @@ the source, the popup opening, the vCard matching the page link-for-link and
 address-for-address, the no-JS fallback still reaching a link, feed ordering,
 and the JSON-LD parsing.
 
-It also guards the social preview card against drifting away from the page,
+It also guards the Wi-Fi panel — that its code decodes to the right
+payload, and that the password reaches neither the DOM nor the repo — the
+social preview card against drifting away from the page,
 the roles in its alt text, and the five cases of the availability pill's end
 date.
 

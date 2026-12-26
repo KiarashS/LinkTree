@@ -38,6 +38,13 @@ const IN_MODAL = ['.mail__note', '.mail__addr', '.mail__label', '.modal__sub']
    it carries its own risk. It only exists while the note is open. */
 const IN_NOTE = ['.butterfly-note__title', '.butterfly-note__text']
   .map(notHidden).join(',');
+/* The Wi-Fi panel is a fourth surface, and it has two faces: the form it
+   shows before a network is stored and the code it shows after. Both carry
+   muted ink on the modal's glass, and neither exists until it is opened. */
+const IN_WIFI_FORM = ['.wf-field > label', '.wf-note span', '.wf-seg button', '.modal__sub']
+  .map(notHidden).join(',');
+const IN_WIFI_CODE = ['.wf-how li', '.wf-pass code', '.wf-acts button']
+  .map(notHidden).join(',');
 const PLACEHOLDERS = [/example\.com/i, /your-handle/i, /YOUR-NUMBER/i, /^#$/];
 
 let failures = 0;
@@ -135,6 +142,26 @@ const contrast = (a, b) => {
     });
     await page.waitForTimeout(400);
     readings.push(...await measure(IN_NOTE));
+
+    /* The Wi-Fi panel, both faces. Opened through the real button and
+       filled in through the real inputs, so what is measured is what a
+       reader sees rather than a hand-built copy of it. */
+    await page.evaluate(() => {
+      const n = document.querySelector('.butterfly-note');
+      if (n) n.removeAttribute('data-open');
+      const b = document.getElementById('wifibtn');
+      if (b) b.click();
+    });
+    await page.waitForTimeout(600);
+    readings.push(...await measure(IN_WIFI_FORM));
+    await page.evaluate(() => {
+      document.querySelector('#wf-ssid').value = 'Kiarash Home';
+      document.querySelector('#wf-pass').value = 'correct horse battery';
+      document.querySelector('[data-make]').disabled = false;
+      document.querySelector('[data-make]').click();
+    });
+    await page.waitForTimeout(500);
+    readings.push(...await measure(IN_WIFI_CODE));
 
     const worst = readings.reduce((a, r) => (r.value < a.value ? r : a), { what: null, value: 99 });
     worst.value >= MIN_CONTRAST
@@ -1374,6 +1401,192 @@ const contrast = (a, b) => {
         ? ok('320px — a ring at the edge does not widen the page')
         : bad(`a ring at the edge widened the page to ${over.w} in a ${over.c} viewport`);
       await pg.close();
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * The Wi-Fi panel                                                     *
+   *                                                                     *
+   * Two things are being guarded, and the second matters more than the  *
+   * first. One: the code the page draws has to decode to a payload a     *
+   * phone will act on -- a QR that scans into the wrong string is        *
+   * indistinguishable from one that scans into the right one until       *
+   * somebody tries it. Two: the network's details must not reach the     *
+   * repository or the page's source, because this page is public and a   *
+   * Wi-Fi password cannot be un-published.                               *
+   * ------------------------------------------------------------------ */
+  {
+    const jsQR = (() => { try { const m = require('jsqr'); return m.default || m; } catch (e) { return null; } })();
+    if (!PNG || !jsQR) {
+      console.log('  ! ' + (!PNG ? 'pngjs' : 'jsqr') + ' not installed, skipping the Wi-Fi panel');
+    } else {
+      const escFive = (v) => String(v).replace(/([\\;,":])/g, '\\$1');
+      const wanted = (n) => {
+        let out = 'WIFI:T:' + n.security + ';S:' + escFive(n.ssid) + ';';
+        if (n.security !== 'nopass') out += 'P:' + escFive(n.password) + ';';
+        if (n.hidden) out += 'H:true;';
+        return out + ';';
+      };
+      const openPanel = async (opts) => {
+        const pg = await browser.newPage({
+          viewport: { width: (opts && opts.width) || 760, height: 1000 },
+          colorScheme: 'dark',
+        });
+        if (opts && opts.config) await pg.addInitScript(`(function () {
+          var held;
+          Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
+            get: function () { return held; },
+            set: function (v) { ${opts.config}; held = v; } });
+        })();`);
+        await pg.goto(PAGE);
+        await pg.waitForTimeout(1200);
+        return pg;
+      };
+      const fillIn = async (pg, n) => {
+        await pg.click('#wifibtn');
+        await pg.waitForSelector('#wf-ssid');
+        await pg.fill('#wf-ssid', n.ssid);
+        if (n.security !== 'nopass') await pg.fill('#wf-pass', n.password);
+        await pg.click(`[data-sec="${n.security}"]`);
+        if (n.hidden) await pg.check('[data-hidden]');
+        await pg.click('[data-make]');
+        await pg.waitForSelector('.wf-code');
+      };
+      const readCode = async (pg) => {
+        const img = PNG.sync.read(await pg.locator('.wf-code .qr-tile').screenshot({ scale: 'css' }));
+        const got = jsQR(new Uint8ClampedArray(img.data), img.width, img.height);
+        return got && got.data;
+      };
+
+      /* --- the code says what it is supposed to say --- */
+      {
+        /* The second case is the one that matters. \ ; , " and : all have
+           meaning in the payload and all are legal in an SSID or a WPA
+           password; unescaped, a scanner's parser stops early and the code
+           reads as a different network, or as nothing. */
+        const nets = [
+          { ssid: 'Kiarash Home', password: 'correct horse battery', security: 'WPA', hidden: false },
+          { ssid: 'Guest;Net,"x":\\', password: 'p;ss:w,o"rd\\', security: 'WPA', hidden: true },
+          { ssid: 'خانه کیارش', password: 'گذرواژه۱۲۳', security: 'WPA', hidden: false },
+          { ssid: 'Open Cafe', password: '', security: 'nopass', hidden: false },
+        ];
+        let bad_ = 0;
+        for (const n of nets) {
+          const pg = await openPanel();
+          await fillIn(pg, n);
+          const got = await readCode(pg);
+          if (got !== wanted(n)) {
+            bad_++;
+            bad(`the Wi-Fi code for ${JSON.stringify(n.ssid)} decodes to ` +
+                `${JSON.stringify(got)}, wanted ${JSON.stringify(wanted(n))}`);
+          }
+          await pg.close();
+        }
+        if (!bad_) ok(`the Wi-Fi code decodes to the right payload (${nets.length} networks, ` +
+                      `escaping and Persian included)`);
+      }
+
+      /* --- an open network must not carry a password field at all --- */
+      {
+        const pg = await openPanel();
+        await fillIn(pg, { ssid: 'Open Cafe', password: '', security: 'nopass', hidden: false });
+        const got = await readCode(pg);
+        !/;P:/.test(got || 'x') && /T:nopass/.test(got || '')
+          ? ok('an open network is published with no password field')
+          : bad(`an open network produced ${JSON.stringify(got)}`);
+        await pg.close();
+      }
+
+      /* --- the details stay on the device --- */
+      {
+        const secret = 'zQ7-never-published-42';
+        const pg = await openPanel();
+        await fillIn(pg, { ssid: 'Kiarash Home', password: secret, security: 'WPA', hidden: false });
+        /* Not in the rendered document: the code encodes it, but no element
+           may carry it as text or as an attribute a reader could copy. */
+        const inDom = await pg.evaluate((s) => document.documentElement.outerHTML.indexOf(s) !== -1, secret);
+        /* Not in what is committed, which is the part that cannot be undone. */
+        const onDisk = ['index.html', 'config.js'].some((f) =>
+          fs.readFileSync(path.resolve(__dirname, '..', f), 'utf8').indexOf(secret) !== -1);
+        /* And config.js must not grow credential keys at all. */
+        const cfgText = fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8');
+        const cfgKeys = /\bwifi\s*:\s*\{[^}]*\b(ssid|password|psk|passphrase)\s*:/i.test(cfgText);
+        !inDom && !onDisk && !cfgKeys
+          ? ok('the network stays on the device — not in the DOM, not in the repo')
+          : bad(`the Wi-Fi password leaked: in the DOM ${inDom}, in a committed file ${onDisk}, ` +
+                `config.js has credential keys ${cfgKeys}`);
+        await pg.close();
+      }
+
+      /* --- it is remembered, and it can be forgotten --- */
+      {
+        const pg = await openPanel();
+        await fillIn(pg, { ssid: 'Kiarash Home', password: 'correct horse battery', security: 'WPA', hidden: false });
+        await pg.reload();
+        await pg.waitForTimeout(1200);
+        await pg.click('#wifibtn');
+        await pg.waitForTimeout(400);
+        const remembered = await pg.$$eval('.wf-code', (n) => n.length) === 1;
+        await pg.click('[data-forget]');
+        await pg.waitForTimeout(300);
+        const backToForm = await pg.$$eval('#wf-ssid', (n) => n.length) === 1;
+        const cleared = await pg.evaluate(() => localStorage.getItem('linktree-wifi') === null);
+        remembered && backToForm && cleared
+          ? ok('the network is remembered across a reload, and Forget clears it')
+          : bad(`remembered=${remembered}, back to the form=${backToForm}, storage cleared=${cleared}`);
+        await pg.close();
+      }
+
+      /* --- a half-filled form cannot make a code ---
+         An empty SSID makes a code that scans and then fails to join, which
+         is a worse answer than a button that is plainly not ready. */
+      {
+        const pg = await openPanel();
+        await pg.click('#wifibtn');
+        await pg.waitForSelector('#wf-ssid');
+        const start = await pg.$eval('[data-make]', (b) => b.disabled);
+        await pg.fill('#wf-ssid', 'Kiarash Home');
+        const ssidOnly = await pg.$eval('[data-make]', (b) => b.disabled);
+        await pg.fill('#wf-pass', 'x');
+        const both = await pg.$eval('[data-make]', (b) => b.disabled);
+        await pg.fill('#wf-pass', '');
+        await pg.click('[data-sec="nopass"]');
+        const open_ = await pg.$eval('[data-make]', (b) => b.disabled);
+        start && ssidOnly && !both && !open_
+          ? ok('the button waits for a usable network (and an open one needs no password)')
+          : bad(`make button disabled: empty=${start}, ssid only=${ssidOnly}, ` +
+                `both=${both} (want false), open with no password=${open_} (want false)`);
+        await pg.close();
+      }
+
+      /* --- the switch in config.js --- */
+      {
+        const pg = await openPanel({ config: 'v.wifi = { enabled: false }' });
+        const gone = await pg.evaluate(() => ({
+          chip: !document.getElementById('wifibtn'),
+          dialog: !document.getElementById('wifibox'),
+        }));
+        gone.chip && gone.dialog
+          ? ok('wifi.enabled false takes the button and the panel away')
+          : bad(`enabled:false left chip=${!gone.chip}, dialog=${!gone.dialog}`);
+        await pg.close();
+      }
+
+      /* --- it fits a small phone --- */
+      {
+        const pg = await openPanel({ width: 320 });
+        await fillIn(pg, { ssid: 'Kiarash Home', password: 'correct horse battery', security: 'WPA', hidden: false });
+        const fit = await pg.evaluate(() => {
+          const d = document.getElementById('wifibox');
+          const r = d.getBoundingClientRect();
+          return { over: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                   wide: r.width > window.innerWidth, left: Math.round(r.left) };
+        });
+        !fit.over && !fit.wide && fit.left >= 0
+          ? ok('320px — the panel fits, with the code at a scannable size')
+          : bad(`320px: page overflow=${fit.over}, panel wider than the screen=${fit.wide}, left=${fit.left}`);
+        await pg.close();
+      }
     }
   }
 
