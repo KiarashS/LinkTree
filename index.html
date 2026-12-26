@@ -2181,6 +2181,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    ago. Beside the value they cost nothing. */
 .wf-key {
   flex: none;
+  /* The two labels share a column so the values line up under each other.
+     The width is measured from the labels themselves after they render --
+     a fixed em value would be a guess about one language, and "Password"
+     is already wider than most round numbers. Falls back to no column
+     rather than a wrong one. */
+  min-width: var(--wf-key-w, 0px);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: .06em;
@@ -2205,7 +2211,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    to clear the 4.5:1 floor and overshot soft on the way. Left on soft, the
    password came out quieter than its own label. The floor forbids making
    the label fainter instead, so the value moves. */
-.wf-pass code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+/* Same ink and same weight as the name above it. They were already the
+   same colour; what still set them apart was weight 400 against 600, which
+   reads as a lighter grey even when the pixels are the same hue. The two
+   values are peers -- both are things a guest copies -- so the only
+   difference left between them is the monospace face, which is there to
+   stop l and 1 being confused. */
+.wf-pass code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text);
+  font-weight: 600;
+}
 
 /* Quieter than "Make the code" on the form: this is an extra, not the
    thing the panel is for. */
@@ -4713,6 +4729,22 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
       function draw() { if (net && net.ssid) drawCode(); else drawForm(); }
 
+      /* Width the label column to the widest label actually rendered.
+         Two things decide how this is measured. It has to run after the
+         dialog is open, because a closed one is display:none where every
+         width is 0. And it reads offsetWidth, not a bounding rect: the
+         panel scales as it opens, so a rect taken at that moment is the
+         scaled width -- 62px for a label that lays out at 66 -- and the
+         column came out too narrow to hold the very label it was measured
+         from. offsetWidth is layout width and ignores the transform. */
+      function sizeKeys() {
+        box.style.removeProperty('--wf-key-w');
+        var keys = box.querySelectorAll('.wf-key');
+        var w = 0;
+        for (var i = 0; i < keys.length; i++) w = Math.max(w, keys[i].offsetWidth);
+        if (w) box.style.setProperty('--wf-key-w', w + 'px');
+      }
+
       function peek(button, input) {
         var showing = input.type === 'text';
         input.type = showing ? 'password' : 'text';
@@ -4743,6 +4775,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           if (net.security === 'nopass') net.password = '';
           try { localStorage.setItem(KEY, JSON.stringify(net)); } catch (err) { /* private mode */ }
           drawCode();
+          sizeKeys();   /* the code face is new here, and the dialog is open */
           return;
         }
 
@@ -4792,7 +4825,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
          own buttons, so the two listeners cannot fight. */
       wireDismiss(box);
 
-      function open_() { draw(); openDialog(box); }
+      function open_() { draw(); openDialog(box); sizeKeys(); }
       btn.addEventListener('click', open_);
       box.addEventListener('close', function () { box.classList.remove('is-closing'); });
 

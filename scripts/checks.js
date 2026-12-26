@@ -1776,6 +1776,56 @@ const contrast = (a, b) => {
         await pg.close();
       }
 
+      /* --- the two values line up, and read as peers ---
+         The labels differ in width, so without a shared column the values
+         start 6.6px apart and the block looks ragged. The column is
+         measured from the labels at render time rather than set in em,
+         which is a guess about one language -- so this checks the result,
+         not the rule. The two values are also held to the same ink and
+         weight: they are peers, both things a guest copies, and the only
+         difference left between them is the monospace face that keeps l
+         and 1 apart. */
+      {
+        const wrong = [];
+        for (const [width, height] of [[320, 568], [390, 844], [760, 1000]]) {
+          const pg = await browser.newPage({ viewport: { width, height } });
+          await pg.goto(PAGE + '?wifi');
+          await pg.waitForTimeout(1400);
+          const r = await pg.evaluate(() => {
+            const c = (s) => getComputedStyle(document.querySelector(s));
+            const L = (s) => document.querySelector(s).getBoundingClientRect().left;
+            /* Where the label's TEXT starts, not where its box does.
+               text-align: right moves the words inside a box that stays
+               put, so a box measurement reports every label aligned while
+               the words are 6.6px apart -- it passed the right-aligned
+               layout this is meant to reject. A Range over the text node
+               gives the ink. */
+            const key = (s) => {
+              const n = document.querySelector(s + ' .wf-key').firstChild;
+              const rg = document.createRange();
+              rg.selectNodeContents(n);
+              return rg.getBoundingClientRect().left;
+            };
+            return { valueGap: Math.abs(L('.wf-net code') - L('.wf-pass code')),
+                     /* The labels must stay left-aligned with each other too:
+                        right-aligning them would line the words' right edges
+                        up and ragged their distance from their own icons,
+                        which is the fault this is meant to remove. */
+                     keyGap: Math.abs(key('.wf-net') - key('.wf-pass')),
+                     sameInk: c('.wf-net code').color === c('.wf-pass code').color,
+                     sameWeight: c('.wf-net code').fontWeight === c('.wf-pass code').fontWeight };
+          });
+          if (r.valueGap > 1) wrong.push(`${width}px: the values start ${r.valueGap.toFixed(1)}px apart`);
+          if (r.keyGap > 1) wrong.push(`${width}px: the labels start ${r.keyGap.toFixed(1)}px apart`);
+          if (!r.sameInk) wrong.push(`${width}px: the values are different colours`);
+          if (!r.sameWeight) wrong.push(`${width}px: the values are different weights`);
+          await pg.close();
+        }
+        wrong.length === 0
+          ? ok('the name and password line up in a column, in the same ink and weight')
+          : bad(wrong.join('; '));
+      }
+
       /* --- a label must never shout louder than the value it labels ---
          Not a matter of taste: in the light theme --text-faint is DARKER
          than --text-soft, because faint was darkened to clear the 4.5:1

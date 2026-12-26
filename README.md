@@ -1089,6 +1089,31 @@ height on a panel that only just fits. A check holds each row to one line,
 so a longer word in another language cannot buy that clarity back with the
 height.
 
+The two labels share a **column**, so the name and the password start at
+the same x instead of 6.6px apart — the raggedness came from `Password`
+being a wider word than `Network`. The column's width is measured from the
+labels after they render, not set in `em`, which would be a guess about one
+language. It is measured with `offsetWidth` rather than a bounding rect:
+the panel scales as it opens, so a rect taken at that moment is the
+*scaled* width — 62px for a label that lays out at 66 — and the column came
+out too narrow to hold the very label it was measured from.
+
+There is **no colon** after either label, which was considered and
+measured. With the labels left-aligned, where each sits the same distance
+from its own icon, the colons land 6.6px apart and make a second ragged
+edge inside a column built to remove one. Lining the colons up means
+right-aligning the labels, which then raggeds each label's distance from
+its icon by that same 6.6px — trading the fault for its mirror image. The
+column, and the contrast in size, weight and case, already separate label
+from value; a colon is punctuation for running text, and in a two-column
+layout the column is the separator.
+
+The password is set in the **same ink and the same weight** as the network
+name. They were already the same colour; what still told them apart was
+weight 400 against 600, which reads as a lighter grey even when the pixels
+are the same hue. They are peers — both are things a guest copies — so the
+only difference left between them is the monospace face.
+
 A second check holds each label **quieter than the value it labels**, which
 is not a matter of taste. In the light theme `--text-faint` is *darker* than
 `--text-soft` — faint was darkened to clear the 4.5:1 contrast floor and
@@ -1163,7 +1188,7 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Twenty-two checks cover the panel. They inject the config they need rather than
+Twenty-three checks cover the panel. They inject the config they need rather than
 inheriting whatever is committed, so each keeps testing the mode it is
 named for however `network` is set: the published-network path opens
 straight to its code with nothing stored, the device-local path keeps a
