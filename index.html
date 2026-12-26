@@ -2198,7 +2198,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    and the full ink -- the password stays monospace, where a lowercase l
    and a digit 1 cannot be mistaken for each other. */
 .wf-net code { font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text); user-select: all; }
-.wf-pass code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Full ink, like the name above it, for two reasons. It is read and typed
+   character by character, which is the hardest reading on the panel. And
+   --text-faint, which the label uses, is DARKER than --text-soft in the
+   light theme -- the ramp runs backwards there, because faint was darkened
+   to clear the 4.5:1 floor and overshot soft on the way. Left on soft, the
+   password came out quieter than its own label. The floor forbids making
+   the label fainter instead, so the value moves. */
+.wf-pass code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
 
 /* Quieter than "Make the code" on the form: this is an extra, not the
    thing the panel is for. */

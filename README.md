@@ -1089,6 +1089,15 @@ height on a panel that only just fits. A check holds each row to one line,
 so a longer word in another language cannot buy that clarity back with the
 height.
 
+A second check holds each label **quieter than the value it labels**, which
+is not a matter of taste. In the light theme `--text-faint` is *darker* than
+`--text-soft` — faint was darkened to clear the 4.5:1 contrast floor and
+overshot soft on the way — so anything reaching for "the quietest ink"
+there gets the second loudest instead. The password was left standing
+quieter than its own label until this was measured. It is compared against
+the row's own background, because which direction counts as quiet flips
+between the themes.
+
 Whether it is masked follows from which mode is in play, rather than being
 a setting. A **published** password is plain on screen: `config.js` is in
 the page's source and the code directly above it encodes the same string,
@@ -1154,7 +1163,7 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Twenty-one checks cover the panel. They inject the config they need rather than
+Twenty-two checks cover the panel. They inject the config they need rather than
 inheriting whatever is committed, so each keeps testing the mode it is
 named for however `network` is set: the published-network path opens
 straight to its code with nothing stored, the device-local path keeps a

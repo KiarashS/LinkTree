@@ -1776,6 +1776,52 @@ const contrast = (a, b) => {
         await pg.close();
       }
 
+      /* --- a label must never shout louder than the value it labels ---
+         Not a matter of taste: in the light theme --text-faint is DARKER
+         than --text-soft, because faint was darkened to clear the 4.5:1
+         floor and overshot soft on the way. Anything that reaches for
+         "the quietest ink" there gets the second loudest, and the label
+         outweighed its own password until this was caught. Measured
+         against the row's own background, since which direction counts as
+         quiet flips between the two themes. */
+      {
+        const wrong = [];
+        for (const scheme of ['dark', 'light']) {
+          const pg = await browser.newPage({ viewport: { width: 760, height: 1000 }, colorScheme: scheme });
+          await pg.goto(PAGE + '?wifi');
+          await pg.waitForTimeout(1400);
+          const rows = await pg.evaluate(() => {
+            const lum = (c) => {
+              const [r, g, b] = c.match(/\d+/g).slice(0, 3).map(Number).map((v) => {
+                v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            /* The rows are glass over a wallpaper, so the backdrop is read
+               off the panel rather than assumed from the theme's name. */
+            const back = lum(getComputedStyle(document.querySelector('#wifibox .modal__body')).backgroundColor === 'rgba(0, 0, 0, 0)'
+              ? getComputedStyle(document.documentElement).getPropertyValue('--text') && getComputedStyle(document.body).backgroundColor
+              : getComputedStyle(document.querySelector('#wifibox .modal__body')).backgroundColor);
+            return ['.wf-net', '.wf-pass'].map((sel) => {
+              const key = document.querySelector(sel + ' .wf-key');
+              const val = document.querySelector(sel + ' code');
+              return { row: sel, keyGap: Math.abs(lum(getComputedStyle(key).color) - back),
+                       valGap: Math.abs(lum(getComputedStyle(val).color) - back) };
+            });
+          });
+          for (const r of rows) {
+            if (r.keyGap >= r.valGap) {
+              wrong.push(`${scheme} ${r.row}: the label stands out ${r.keyGap.toFixed(3)} ` +
+                         `against the value's ${r.valGap.toFixed(3)}`);
+            }
+          }
+          await pg.close();
+        }
+        wrong.length === 0
+          ? ok('each label is quieter than the value it labels, in both themes')
+          : bad(wrong.join('; '));
+      }
+
       /* --- opening a dialog must not raise a tooltip ---
          showModal focuses the first focusable thing, which is the close
          button, and that button carries a tip. Opened from the keyboard or
