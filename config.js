@@ -325,9 +325,9 @@ window.LINKTREE_CONFIG = {
   wifi: {
     enabled: true,
     network: {
-      ssid: "Kiarash Portable WiFi",
+      ssid: "Kiarash-WiFi",
       // Replace this with the hotspot's real password before you publish.
-      password: "PUT-THE-PASSWORD-HERE",
+      password: "dF4YhE3H8t3",
       // "WPA" covers WPA, WPA2 and WPA3. Also "WEP", or "nopass" for an
       // open network, which ignores the password above.
       security: "WPA",
