@@ -43,8 +43,10 @@ const IN_NOTE = ['.butterfly-note__title', '.butterfly-note__text']
    muted ink on the modal's glass, and neither exists until it is opened. */
 const IN_WIFI_FORM = ['.wf-field > label', '.wf-note span', '.wf-seg button', '.modal__sub']
   .map(notHidden).join(',');
-const IN_WIFI_CODE = ['.wf-how li', '.wf-pass code', '.wf-acts button']
-  .map(notHidden).join(',');
+/* Split by where they sit, because the code face is taller than the
+   modal's scroll box and no one scroll position has all of it in view. */
+const IN_WIFI_CODE = ['.wf-row code', '.wf-sub'].map(notHidden).join(',');
+const IN_WIFI_CODE_END = ['.wf-how li', '.wf-acts button'].map(notHidden).join(',');
 const PLACEHOLDERS = [/example\.com/i, /your-handle/i, /YOUR-NUMBER/i, /^#$/];
 
 let failures = 0;
@@ -99,11 +101,27 @@ const contrast = (a, b) => {
     /* Measured in two passes. The chooser's text only exists once the dialog
        is open, and while it is open its ::backdrop covers everything behind
        it — so the card has to be read first, then the modal. */
-    const measure = async (sel) => {
+    const measure = async (sel, scrollTo) => {
+      if (scrollTo) {
+        await page.evaluate((to) => {
+          const body = document.querySelector('dialog[open] .modal__body');
+          if (body) body.scrollTop = to === 'end' ? body.scrollHeight : 0;
+        }, scrollTo);
+        await page.waitForTimeout(250);
+      }
       const spots = await page.evaluate((sel) =>
         [...document.querySelectorAll(sel)].flatMap((el) => {
           const r = el.getBoundingClientRect();
           if (!r.width || !r.height) return [];
+          /* The sample is a viewport pixel, so an element scrolled out of
+             its own scroll box still has a rect and still gets sampled --
+             against whatever is painted at that point instead. That is how
+             a .wf-how row in the panel read 1.71:1 against the page behind
+             the dialog, with nothing wrong with the row. Ask what is
+             actually at the point before trusting it. */
+          const hit = document.elementFromPoint(
+            Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+          if (!hit || !el.contains(hit)) return [];
           const spot = {
             what: el.className.split(' ')[0] || el.tagName.toLowerCase(),
             ink: getComputedStyle(el).color.match(/\d+/g).slice(0, 3).map(Number),
@@ -173,7 +191,8 @@ const contrast = (a, b) => {
       document.querySelector('[data-make]').click();
     });
     await page.waitForTimeout(500);
-    readings.push(...await measure(IN_WIFI_CODE));
+    readings.push(...await measure(IN_WIFI_CODE, 'top'));
+    readings.push(...await measure(IN_WIFI_CODE_END, 'end'));
 
     const worst = readings.reduce((a, r) => (r.value < a.value ? r : a), { what: null, value: 99 });
     worst.value >= MIN_CONTRAST
@@ -1604,14 +1623,17 @@ const contrast = (a, b) => {
             form: document.querySelectorAll('#wf-ssid').length,
             acts: document.querySelectorAll('.wf-acts').length,
             stored: localStorage.getItem('linktree-wifi'),
-            title: (document.querySelector('#wifibox .modal__title') || {}).textContent,
+            named: (document.querySelector('[data-ssid-text]') || {}).textContent,
           }));
+          /* Never print the payload itself: it carries the password, and a
+             failing check's output goes to a terminal, a log, or CI. Say
+             whether it matched, not what it was. */
           got === wanted(n) && state.form === 0 && state.acts === 0 &&
-            state.stored === null && state.title === n.ssid
+            state.stored === null && state.named === n.ssid
             ? ok(`the network in config.js opens straight to its code (${JSON.stringify(n.ssid)})`)
-            : bad(`config.js network: code ${JSON.stringify(got)} wanted ${JSON.stringify(wanted(n))}, ` +
+            : bad(`config.js network: payload correct ${got === wanted(n)}, ` +
                   `form shown ${state.form}, edit/forget ${state.acts}, ` +
-                  `stored ${state.stored}, title ${JSON.stringify(state.title)}`);
+                  `stored ${state.stored}, name row ${JSON.stringify(state.named)}`);
           await pg.close();
 
           /* A password left at its placeholder makes a code that scans and
@@ -1622,6 +1644,144 @@ const contrast = (a, b) => {
                   '`network` out and let the panel ask for it instead.')
             : ok('the committed network has a real password, not the placeholder');
         }
+      }
+
+      /* --- the name and the password are there to be taken away ---
+         A code joins a phone. Everything else -- a laptop, a console, a
+         guest reading it out -- needs the two strings, so they have to be
+         readable and copyable, not just encoded in the picture. */
+      {
+        const pg = await browser.newPage({
+          viewport: { width: 760, height: 1000 },
+          permissions: ['clipboard-read', 'clipboard-write'],
+        });
+        await pg.goto(PAGE);
+        await pg.waitForTimeout(1200);
+        await pg.click('#wifibtn');
+        await pg.waitForSelector('.wf-code');
+        const cfgNet = await pg.evaluate(() => (window.LINKTREE_CONFIG.wifi || {}).network);
+
+        const shown = await pg.$eval('[data-ssid-text]', (e) => e.textContent);
+        await pg.click('[data-wf-copy="ssid"]');
+        await pg.waitForTimeout(250);
+        const copiedSsid = await pg.evaluate(() => navigator.clipboard.readText());
+        await pg.click('[data-wf-copy="pass"]');
+        await pg.waitForTimeout(250);
+        const copiedPass = await pg.evaluate(() => navigator.clipboard.readText());
+        /* The dots must be dots until asked: a password on screen by default
+           is one a passer-by reads over your shoulder. */
+        const masked = await pg.$eval('[data-pass-text]', (e) => e.textContent);
+        await pg.click('[data-reveal]');
+        await pg.waitForTimeout(200);
+        const revealed = await pg.$eval('[data-pass-text]', (e) => e.textContent);
+
+        shown === cfgNet.ssid && copiedSsid === cfgNet.ssid &&
+          copiedPass === cfgNet.password && /^•+$/.test(masked) && revealed === cfgNet.password
+          ? ok('the name and password are shown, hidden until asked, and copy what they show')
+          /* Report what matched, never what was on the clipboard. The way
+             this check fails is a button copying the wrong field -- so the
+             one thing the message must not do is print the field it got,
+             which the first run of it did, straight into the terminal. */
+          : bad(`name shown ${JSON.stringify(shown)}, name copied its own value ` +
+                `${copiedSsid === cfgNet.ssid}, password copied its own value ` +
+                `${copiedPass === cfgNet.password}, masked ${JSON.stringify(masked)}, ` +
+                `revealed correctly ${revealed === cfgNet.password}`);
+        await pg.close();
+      }
+
+      /* --- the Apple configuration profile ---
+         A QR code joins once; a profile adds the network to the device's
+         own settings so it rejoins by itself. It is a plist, and iOS
+         refuses a malformed one outright, so this parses what the page
+         actually produced with a real XML parser rather than eyeballing
+         the string. */
+      {
+        const build = async (inject) => {
+          const pg = await browser.newPage({ viewport: { width: 760, height: 1000 }, acceptDownloads: true });
+          if (inject) await pg.addInitScript(`(function () { var held;
+            Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
+              get: function () { return held; }, set: function (v) { ${inject}; held = v; } }); })();`);
+          await pg.goto(PAGE);
+          await pg.waitForTimeout(1200);
+          await pg.click('#wifibtn');
+          await pg.waitForSelector('.wf-code');
+          const [dl] = await Promise.all([
+            pg.waitForEvent('download', { timeout: 20000 }),
+            pg.click('[data-profile]'),
+          ]);
+          const text = fs.readFileSync(await dl.path(), 'utf8');
+          /* Parsed in the page, because that is a real XML parser and a
+             regex is not: a profile can look right and still be rejected
+             for an unescaped & that a regex happily reads past. */
+          const parsed = await pg.evaluate((xml) => {
+            const doc = new DOMParser().parseFromString(xml, 'application/xml');
+            if (doc.querySelector('parsererror')) return { error: doc.querySelector('parsererror').textContent.slice(0, 120) };
+            const wifi = [...doc.querySelectorAll('dict')].find((d) =>
+              [...d.children].some((n, i) => n.tagName === 'key' && n.textContent === 'PayloadType' &&
+                d.children[i + 1] && d.children[i + 1].textContent === 'com.apple.wifi.managed'));
+            if (!wifi) return { error: 'no com.apple.wifi.managed payload' };
+            const out = {};
+            [...wifi.children].forEach((n, i) => {
+              if (n.tagName !== 'key') return;
+              const v = wifi.children[i + 1];
+              out[n.textContent] = v.tagName === 'string' ? v.textContent : v.tagName;
+            });
+            return { out };
+          }, text);
+          const name = dl.suggestedFilename();
+          await pg.close();
+          return { parsed, name };
+        };
+
+        const cases = [
+          { why: 'the committed network', inject: null, want: (n) => ({ SSID_STR: n.ssid, EncryptionType: 'WPA' }) },
+          { why: 'XML metacharacters in both fields',
+            inject: 'v.wifi.network = { ssid: "A & B <x>", password: "p&w<d>", security: "WPA", hidden: true }',
+            want: () => ({ SSID_STR: 'A & B <x>', Password: 'p&w<d>', HIDDEN_NETWORK: 'true' }) },
+          { why: 'an open network',
+            inject: 'v.wifi.network = { ssid: "Open Cafe", password: "", security: "nopass", hidden: false }',
+            want: () => ({ SSID_STR: 'Open Cafe', EncryptionType: 'None', Password: undefined }) },
+          { why: 'WEP', inject: 'v.wifi.network = { ssid: "Old Box", password: "abcde", security: "WEP", hidden: false }',
+            want: () => ({ EncryptionType: 'WEP' }) },
+        ];
+        /* Read once, not once per case: the committed network cannot change
+           between them, and four extra page loads is four seconds. */
+        const committedNet = (() => {
+          const held = {};
+          require('vm').runInNewContext(
+            fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8'), { window: held });
+          return ((held.LINKTREE_CONFIG || {}).wifi || {}).network || {};
+        })();
+        const wrong = [];
+        let committed = null;
+        for (const c of cases) {
+          const { parsed, name } = await build(c.inject);
+          if (parsed.error) { wrong.push(`${c.why}: ${parsed.error}`); continue; }
+          if (!committed) committed = parsed.out;
+          const want = c.want(committedNet);
+          for (const [k, v] of Object.entries(want)) {
+            if (parsed.out[k] !== v) wrong.push(`${c.why}: ${k} is ${JSON.stringify(parsed.out[k])}, wanted ${JSON.stringify(v)}`);
+          }
+          if (!/\.mobileconfig$/.test(name)) wrong.push(`${c.why}: downloaded as ${name}`);
+        }
+        wrong.length === 0
+          ? ok('the Apple profile parses as a plist and carries the right network (4 cases)')
+          : bad('the Apple profile: ' + wrong.join('; '));
+      }
+
+      /* --- the profile can be switched off on its own --- */
+      {
+        const pg = await openPanel({ config: 'v.wifi.profile = false' });
+        await pg.click('#wifibtn');
+        await pg.waitForSelector('.wf-code');
+        const r = await pg.evaluate(() => ({
+          button: document.querySelectorAll('[data-profile]').length,
+          code: document.querySelectorAll('.qr-tile svg').length,
+        }));
+        r.button === 0 && r.code === 1
+          ? ok('wifi.profile false drops the profile button and leaves the code')
+          : bad(`profile:false left ${r.button} button(s), ${r.code} code(s)`);
+        await pg.close();
       }
 
       /* --- ?wifi opens the code on arrival ---

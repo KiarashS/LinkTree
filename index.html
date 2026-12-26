@@ -2126,7 +2126,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   text-align: center;
   overflow-wrap: anywhere;
 }
-.wf-pass {
+.wf-row {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2139,15 +2139,49 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* Every icon in this panel needs an explicit size: an inline <svg> with no
    width is laid out at its natural size and then stretched by the flex row,
    which turned the lock in this row into a 300px slab. */
-.wf-pass > svg { width: 17px; height: 17px; flex: none; color: var(--text-faint); }
+.wf-row > svg { width: 17px; height: 17px; flex: none; color: var(--text-faint); }
 .wf-peek svg { width: 17px; height: 17px; }
-.wf-pass code {
+.wf-row code {
   flex: 1;
   min-width: 0;
   font-size: 13px;
   color: var(--text-soft);
   overflow-wrap: anywhere;
 }
+/* The name is read and typed, not scanned past, so it gets the body font
+   and the full ink -- the password stays monospace, where a lowercase l
+   and a digit 1 cannot be mistaken for each other. */
+.wf-net code { font-family: inherit; font-size: 14px; font-weight: 600; color: var(--text); user-select: all; }
+.wf-pass code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+/* Quieter than "Make the code" on the form: this is an extra, not the
+   thing the panel is for. */
+.wf-profile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--glass-fill);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: color .2s, border-color .2s;
+}
+.wf-profile svg { width: 16px; height: 16px; }
+.wf-sub {
+  margin: -6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--text-faint);
+}
+.wf-profile:hover, .wf-profile:focus-visible { color: var(--text); border-color: var(--accent-ink-to); }
 .wf-how { display: grid; gap: 8px; width: 100%; margin: 2px 0 0; }
 .wf-how li { display: flex; align-items: flex-start; gap: 9px; font-size: 12.5px; line-height: 1.45; color: var(--text-soft); }
 .wf-how svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--text-faint); }
@@ -4477,15 +4511,34 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         var text = payload(net);
         var apple = cfg.iosHint || 'Open the Camera app and point it at the code.';
         var robot = cfg.androidHint || 'Camera or Google Lens, then tap to join.';
-        box.innerHTML = head(net.ssid, cfg.readySub || 'Scan to join. No typing.') +
+        /* The name moves out of the heading and into a row of its own, beside
+           the password. A heading is for reading; these two are for using --
+           copied, or typed into a device with no camera -- so they get the
+           same shape, the same copy button, and text that can be selected. */
+        box.innerHTML = head(cfg.readyTitle || 'Wi-Fi', cfg.readySub || 'Scan to join. No typing.') +
           '<div class="modal__body"><div class="wf-code">' +
             '<div class="qr-tile">' + svgFor(text) + '</div>' +
+            '<div class="wf-row wf-net">' + svg('wifi') +
+              '<code data-ssid-text>' + esc(net.ssid) + '</code>' +
+              '<button class="wf-peek" type="button" data-wf-copy="ssid" ' +
+                'aria-label="Copy the network name" data-tip="Copy">' + svg('copy') + '</button>' +
+            '</div>' +
             (net.security === 'nopass' ? '' :
-              '<div class="wf-pass">' + svg('lock') +
+              '<div class="wf-row wf-pass">' + svg('lock') +
                 '<code data-pass-text>' + esc('•'.repeat(Math.min(net.password.length, 18))) + '</code>' +
-                '<button class="wf-peek" type="button" data-reveal aria-label="Show password">' + svg('eye') + '</button>' +
-                '<button class="wf-peek" type="button" data-wf-copy aria-label="Copy password">' + svg('copy') + '</button>' +
+                '<button class="wf-peek" type="button" data-reveal aria-label="Show password" data-tip="Show">' + svg('eye') + '</button>' +
+                '<button class="wf-peek" type="button" data-wf-copy="pass" ' +
+                  'aria-label="Copy password" data-tip="Copy">' + svg('copy') + '</button>' +
               '</div>') +
+            /* An Apple configuration profile: the device adds the network to
+               its own settings and joins by itself from then on, which a
+               scanned code does not do. macOS takes the same file. */
+            (cfg.profile === false ? '' :
+              '<button class="wf-profile" type="button" data-profile>' + svg('download') +
+                esc(cfg.profileLabel || 'Install on iPhone, iPad or Mac') +
+              '</button>' +
+              '<p class="wf-sub">' + esc(cfg.profileHint ||
+                'Adds the network to Settings, so the device rejoins on its own.') + '</p>') +
             '<ul class="wf-how">' +
               '<li>' + svg('phone') + '<span><b>iPhone / iPad</b> &middot; ' + esc(apple) + '</span></li>' +
               '<li>' + svg('phone') + '<span><b>Android</b> &middot; ' + esc(robot) + '</span></li>' +
@@ -4499,6 +4552,85 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
                 '<button type="button" data-forget>' + svg('trash') + 'Forget</button>' +
               '</div>') +
           '</div></div>';
+      }
+
+      /* An Apple configuration profile (.mobileconfig). A QR code joins the
+         network once; a profile adds it to the device's own settings, so it
+         rejoins by itself afterwards. It is a plist, so & < and > have to be
+         escaped -- and unlike the QR payload, getting that wrong produces a
+         file iOS refuses to parse at all rather than a silent mis-join.
+
+         Unsigned, so iOS shows it as such and asks before installing. That
+         is honest: signing needs a certificate this page cannot hold without
+         publishing its private key. */
+      function uuid() {
+        if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+          var r = Math.random() * 16 | 0;
+          return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+      }
+      function xml(v) {
+        /* & first, or the escapes introduced below get escaped again. */
+        return String(v == null ? '' : v)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+      function profileFor(n) {
+        /* Apple's "WPA" covers WPA and WPA2, and WPA3 personal joins on it
+           too; "WPA3" would exclude the WPA2 devices this is mostly for. */
+        var enc = n.security === 'WEP' ? 'WEP' : n.security === 'nopass' ? 'None' : 'WPA';
+        /* The identifier decides whether installing again replaces the
+           profile or adds a second one, so it is derived from the site and
+           the network rather than being random like the UUIDs. */
+        var base = (location.hostname || 'linktree').split('.').reverse().join('.');
+        var slug = String(n.ssid).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wifi';
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+          '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" ' +
+          '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n' +
+          '<plist version="1.0">\n<dict>\n' +
+          '  <key>PayloadContent</key>\n  <array>\n    <dict>\n' +
+          '      <key>AutoJoin</key><true/>\n' +
+          '      <key>EncryptionType</key><string>' + enc + '</string>\n' +
+          '      <key>HIDDEN_NETWORK</key><' + (n.hidden ? 'true' : 'false') + '/>\n' +
+          '      <key>IsHotspot</key><false/>\n' +
+          (n.security === 'nopass' ? '' :
+          '      <key>Password</key><string>' + xml(n.password) + '</string>\n') +
+          '      <key>PayloadDescription</key><string>Wi-Fi</string>\n' +
+          '      <key>PayloadDisplayName</key><string>' + xml(n.ssid) + '</string>\n' +
+          '      <key>PayloadIdentifier</key><string>' + base + '.wifi.' + slug + '</string>\n' +
+          '      <key>PayloadType</key><string>com.apple.wifi.managed</string>\n' +
+          '      <key>PayloadUUID</key><string>' + uuid() + '</string>\n' +
+          '      <key>PayloadVersion</key><integer>1</integer>\n' +
+          '      <key>ProxyType</key><string>None</string>\n' +
+          '      <key>SSID_STR</key><string>' + xml(n.ssid) + '</string>\n' +
+          '    </dict>\n  </array>\n' +
+          '  <key>PayloadDisplayName</key><string>' + xml(n.ssid) + '</string>\n' +
+          '  <key>PayloadIdentifier</key><string>' + base + '.wifi.' + slug + '.profile</string>\n' +
+          '  <key>PayloadRemovalDisallowed</key><false/>\n' +
+          '  <key>PayloadType</key><string>Configuration</string>\n' +
+          '  <key>PayloadUUID</key><string>' + uuid() + '</string>\n' +
+          '  <key>PayloadVersion</key><integer>1</integer>\n' +
+          '</dict>\n</plist>\n';
+      }
+      function downloadProfile() {
+        var slug = String(net.ssid).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'wifi';
+        /* The Apple type is what makes iOS offer to install it rather than
+           file it away as text. The anchor has to be in the document for
+           a synthetic click to count in every engine. */
+        var blob = new Blob([profileFor(net)], { type: 'application/x-apple-aspen-config' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = slug + '.mobileconfig';
+        a.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+        document.body.appendChild(a);
+        a.click();
+        /* Revoked late: Safari reads the blob after the click returns, and
+           pulling it away immediately leaves the download empty. */
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+          if (a.parentNode) a.parentNode.removeChild(a);
+        }, 10000);
       }
 
       function draw() { if (net && net.ssid) drawCode(); else drawForm(); }
@@ -4549,9 +4681,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
         var cp = e.target.closest('[data-wf-copy]');
         if (cp) {
+          /* The attribute names which field, never holds its value: a
+             password put in an attribute is a password in the page's
+             serialised DOM, which is the one place it must not be. */
+          var value = cp.getAttribute('data-wf-copy') === 'ssid' ? net.ssid : net.password;
           /* The toast sits below the dialog's top layer, so a confirmation
              has to happen on the button itself to be seen at all. */
-          copyText(net.password).then(function () {
+          copyText(value).then(function () {
             cp.innerHTML = svg('check');
             setTimeout(function () { if (cp.isConnected) cp.innerHTML = svg('copy'); }, 1600);
           }).catch(function () {
@@ -4559,6 +4695,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           });
           return;
         }
+        if (e.target.closest('[data-profile]')) { downloadProfile(); return; }
         if (e.target.closest('[data-edit]')) { drawForm(net); return; }
         if (e.target.closest('[data-forget]')) {
           net = null;

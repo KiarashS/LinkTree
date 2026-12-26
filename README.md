@@ -1075,6 +1075,21 @@ nothing is in the page's source, and only a device you have set up can show
 a code at all — so guests scan it off your screen. This is the only way to
 share a network whose password must not be published.
 
+Beside the code the panel shows the **network name and the password**,
+each with a copy button, because a code only helps a device with a camera —
+a laptop, a console or a guest reading it out needs the two strings. The
+password stays masked until asked for, so it is not on screen for whoever
+is standing behind you, and it is set in a monospace face where a lowercase
+`l` and a digit `1` cannot be confused.
+
+There is also an **Apple configuration profile** (`.mobileconfig`). A
+scanned code joins the network once; a profile adds it to the device's own
+settings, so an iPhone, iPad or Mac rejoins by itself afterwards. It is
+built in the page from the same network, never fetched, and it is unsigned
+— iOS says so and asks before installing, which is honest, since signing
+needs a certificate this page cannot hold without publishing its private
+key. `profile: false` removes the button and leaves everything else.
+
 `enabled: false` removes the button, the panel and the `?wifi` link.
 
 The second mode is why there is **a QR encoder in `index.html`**. The
@@ -1119,7 +1134,7 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Ten checks cover the panel. They inject the config they need rather than
+Thirteen checks cover the panel. They inject the config they need rather than
 inheriting whatever is committed, so each keeps testing the mode it is
 named for however `network` is set: the published-network path opens
 straight to its code with nothing stored, the device-local path keeps a
@@ -1129,6 +1144,13 @@ same way does not, and `enabled: false` beats all of it. One check fails if
 the committed password is still the placeholder — a stale or unreplaced
 password builds a code that scans perfectly and then fails to join, which
 is the worst way for this to break.
+
+The profile gets its own, and it parses what the page produced with a real
+XML parser rather than matching on the string: iOS rejects a malformed
+plist outright, and a profile can read correctly to a regex while carrying
+an unescaped `&` that no parser will accept. It is checked with XML
+metacharacters in both the name and the password, on an open network, and
+on WEP.
 
 ### The social preview card
 

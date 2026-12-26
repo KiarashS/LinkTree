@@ -326,7 +326,9 @@ window.LINKTREE_CONFIG = {
     enabled: true,
     network: {
       ssid: "Kiarash-WiFi",
-      // Replace this with the hotspot's real password before you publish.
+      // Published with the page, and still readable in this repository's
+      // history after you change it here. Change it whenever you change it
+      // on the hotspot, or the code scans and then fails to join.
       password: "dF4YhE3H8t3",
       // "WPA" covers WPA, WPA2 and WPA3. Also "WEP", or "nopass" for an
       // open network, which ignores the password above.
@@ -335,7 +337,13 @@ window.LINKTREE_CONFIG = {
     },
     setupTitle: "Share your Wi-Fi",
     setupSub: "Guests scan a code instead of typing a password.",
+    readyTitle: "Wi-Fi",
     readySub: "Scan to join. No typing.",
+    // The Apple configuration profile button. `profile: false` removes it;
+    // the code, the name and the password are unaffected.
+    profile: true,
+    profileLabel: "Install on iPhone, iPad or Mac",
+    profileHint: "Adds the network to Settings, so the device rejoins on its own.",
     privacy: "Kept in this browser only. It is never uploaded, and never part of this page.",
     iosHint: "Open the Camera app and point it at the code.",
     androidHint: "Camera or Google Lens, then tap to join.",
