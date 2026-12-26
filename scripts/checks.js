@@ -1668,25 +1668,126 @@ const contrast = (a, b) => {
         await pg.click('[data-wf-copy="pass"]');
         await pg.waitForTimeout(250);
         const copiedPass = await pg.evaluate(() => navigator.clipboard.readText());
-        /* The dots must be dots until asked: a password on screen by default
-           is one a passer-by reads over your shoulder. */
+        /* A published password is plain on screen, and there is no eye,
+           because there is nothing to hide it from: config.js is in the
+           page's source and the code above it encodes the same string.
+           Dots there would be a gesture at privacy the page does not have. */
         const masked = await pg.$eval('[data-pass-text]', (e) => e.textContent);
-        await pg.click('[data-reveal]');
-        await pg.waitForTimeout(200);
-        const revealed = await pg.$eval('[data-pass-text]', (e) => e.textContent);
+        const eyes = await pg.$$eval('[data-reveal]', (n) => n.length);
+        const revealed = masked;
 
         shown === cfgNet.ssid && copiedSsid === cfgNet.ssid &&
-          copiedPass === cfgNet.password && /^•+$/.test(masked) && revealed === cfgNet.password
-          ? ok('the name and password are shown, hidden until asked, and copy what they show')
+          copiedPass === cfgNet.password && masked === cfgNet.password && eyes === 0
+          ? ok('the published name and password are plain on screen, and copy what they show')
           /* Report what matched, never what was on the clipboard. The way
              this check fails is a button copying the wrong field -- so the
              one thing the message must not do is print the field it got,
              which the first run of it did, straight into the terminal. */
           : bad(`name shown ${JSON.stringify(shown)}, name copied its own value ` +
                 `${copiedSsid === cfgNet.ssid}, password copied its own value ` +
-                `${copiedPass === cfgNet.password}, masked ${JSON.stringify(masked)}, ` +
-                `revealed correctly ${revealed === cfgNet.password}`);
+                `${copiedPass === cfgNet.password}, password shown plainly ` +
+                `${masked === cfgNet.password}, eye buttons ${eyes} (want 0)`);
         await pg.close();
+      }
+
+      /* --- a password that is NOT published still hides ---
+         The other half of the rule above: one typed into this browser is
+         nowhere else, so it stays behind the eye until asked for. */
+      {
+        const pg = await openPanel();     // no network in config
+        await fillIn(pg, { ssid: 'Guest', password: 'hunter2hunter2', security: 'WPA', hidden: false });
+        const masked = await pg.$eval('[data-pass-text]', (e) => e.textContent);
+        await pg.click('[data-reveal]');
+        await pg.waitForTimeout(250);
+        const revealed = await pg.$eval('[data-pass-text]', (e) => e.textContent);
+        /^•+$/.test(masked) && revealed === 'hunter2hunter2'
+          ? ok('a password kept on the device stays behind the eye until asked')
+          : bad(`device-local password: masked ${JSON.stringify(masked)}, ` +
+                `revealed correctly ${revealed === 'hunter2hunter2'}`);
+        await pg.close();
+      }
+
+      /* --- opening a dialog must not raise a tooltip ---
+         showModal focuses the first focusable thing, which is the close
+         button, and that button carries a tip. Opened from the keyboard or
+         on arrival with no pointer interaction at all, that focus really
+         does match :focus-visible -- so the tip code is right to show it and
+         the fix belongs where the focus lands, not in the tip code. */
+      {
+        const look = async (q, fn) => {
+          const pg = await browser.newPage({ viewport: { width: 760, height: 1000 } });
+          await pg.goto(PAGE + q);
+          await pg.waitForTimeout(1300);
+          if (fn) await fn(pg);
+          await pg.waitForTimeout(800);
+          const r = await pg.evaluate(() => ({
+            tip: document.getElementById('tip').classList.contains('is-visible'),
+            onClose: !!(document.activeElement || {}).hasAttribute &&
+                     document.activeElement.hasAttribute('data-tip'),
+          }));
+          await pg.close();
+          return r;
+        };
+        const cases = [
+          ['?wifi on arrival', await look('?wifi')],
+          ['?emails on arrival', await look('?emails')],
+          ['the Wi-Fi button', await look('', (pg) => pg.click('#wifibtn'))],
+          ['the emails button from the keyboard', await look('', async (pg) => {
+            await pg.focus('[data-open-emails]'); await pg.keyboard.press('Enter');
+          })],
+        ];
+        const noisy = cases.filter(([, r]) => r.tip || r.onClose).map(([w]) => w);
+        noisy.length === 0
+          ? ok('opening a dialog raises no tooltip, however it was opened (4 ways)')
+          : bad('a tooltip appears on opening: ' + noisy.join(', '));
+      }
+
+      /* --- ?emails opens the chooser on arrival --- */
+      {
+        const cases = [['?emails', true], ['?emails=1', true], ['?utm_source=card&emails', true],
+                       ['?emailsomething', false], ['', false]];
+        const wrong = [];
+        for (const [query, want] of cases) {
+          const pg = await browser.newPage({ viewport: { width: 760, height: 1000 } });
+          await pg.goto(PAGE + query);
+          await pg.waitForTimeout(1500);
+          const open_ = await pg.evaluate(() => !!document.querySelector('#emailer[open]'));
+          if (open_ !== want) wrong.push(`${query || '(none)'} opened=${open_}, wanted ${want}`);
+          await pg.close();
+        }
+        wrong.length === 0
+          ? ok('?emails opens the chooser on arrival, and nothing else does')
+          : bad('the ?emails link: ' + wrong.join('; '));
+      }
+
+      /* --- the panel fits the screen without a scrollbar ---
+         A scrollbar inside a dialog this small reads as a mistake, and the
+         thing below the fold is the Install button, which nobody then finds.
+         Only viewports shorter than a phone held upright are exempt: a QR
+         code plus two rows cannot fit 400px of height, and scrolling is the
+         honest answer there. */
+      {
+        const sizes = [[320, 568], [375, 667], [360, 740], [390, 844], [430, 932],
+                       [768, 1024], [1280, 720], [1440, 900]];
+        const over = [];
+        for (const [width, height] of sizes) {
+          const pg = await browser.newPage({ viewport: { width, height } });
+          await pg.goto(PAGE + '?wifi');
+          await pg.waitForTimeout(1500);
+          const r = await pg.evaluate(() => {
+            const body = document.querySelector('#wifibox .modal__body');
+            const tile = document.querySelector('#wifibox .qr-tile');
+            return { over: body.scrollHeight - body.clientHeight,
+                     qr: Math.round(tile.getBoundingClientRect().width) };
+          });
+          /* A code too small to point a camera at is not a fix for a
+             scrollbar, so the size it shrank to is checked as well. */
+          if (r.over > 1 || r.qr < 130) over.push(`${width}x${height}: over by ${r.over}px, code ${r.qr}px`);
+          await pg.close();
+        }
+        over.length === 0
+          ? ok(`the panel fits with no scrollbar, at ${sizes.length} screen sizes`)
+          : bad('the Wi-Fi panel scrolls at ' + over.join('; '));
       }
 
       /* --- the Apple configuration profile ---

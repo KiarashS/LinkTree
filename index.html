@@ -1605,6 +1605,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .modal__stamp svg { width: 21px; height: 21px; }
 @keyframes stamp-in { from { opacity: 0; transform: scale(.5) rotate(-18deg); } }
 .modal__titles { flex: 1; min-width: 0; padding-top: 2px; }
+.modal__title:focus { outline: none; }   /* focused only to park it there */
 .modal__title {
   margin: 0;
   font-size: 18px;
@@ -1993,7 +1994,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    code once there is. Both reuse the modal shell, so the panel inherits
    the page's glass, radius and accent rather than inventing its own. */
 .modal--wifi { width: min(100% - 32px, 372px); }
-.modal--wifi .modal__body { padding: 18px 20px 20px; }
+/* The shared .modal__body caps itself at min(60svh, 480px), which is right
+   for a list of addresses that can be any length and wrong here: this panel
+   has a known, fixed set of parts, and 480px made it scroll on a screen with
+   700px of room going spare. Flex instead -- the body takes what is left
+   after the heading and scrolls only if that is genuinely not enough. */
+.modal--wifi[open] { display: flex; flex-direction: column; }
+.modal--wifi .modal__head { flex: none; }
+.modal--wifi .modal__body {
+  padding: 18px 20px 20px;
+  max-height: none;
+  min-height: 0;           /* or the flex child refuses to shrink at all */
+  flex: 1 1 auto;
+}
 
 .wf-field { display: grid; gap: 6px; margin-bottom: 12px; }
 .wf-field > label {
@@ -2117,7 +2130,27 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .wf-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 
 .wf-code { display: grid; justify-items: center; gap: 14px; }
-.wf-code .qr-tile { width: min(100%, 236px); }
+/* Short screens, where every part still has to be reachable without a
+   scrollbar. The hint under the profile button is the first thing to go:
+   the button already says what it does. */
+/* 780, not 720: a 360x740 phone is over the old line and still wrapped its
+   heading onto two lines, which is the thing that costs the room. */
+@media (max-height: 780px) {
+  .wf-code { gap: 9px; }
+  .wf-sub { display: none; }
+  /* The subtitle explains a panel that is explaining itself: there is a QR
+     code the size of a fist directly below it. */
+  .modal--wifi .modal__sub { display: none; }
+  .modal--wifi .modal__head { padding-block: 13px; }
+  .modal--wifi .modal__body { padding: 12px 16px 14px; }
+  .wf-how { gap: 5px; }
+  .wf-how li { font-size: 11.5px; line-height: 1.35; }
+}
+/* On a short screen the code gives up size before the panel gives up
+   fitting: there is no point showing a scrollbar to protect 30px of QR
+   that is still perfectly scannable smaller. The floor stops it shrinking
+   past something a camera can read across a room. */
+.wf-code .qr-tile { width: min(100%, clamp(136px, calc(100svh - 420px), 236px)); }
 .wf-code .qr-tile svg { width: 100%; height: auto; display: block; }
 .wf-ssid {
   margin: 0;
@@ -4311,6 +4344,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       if (!d || typeof d.showModal !== 'function') return;   // very old browsers
       d.classList.remove('is-closing');
       d.showModal();
+      /* showModal focuses the first focusable thing in the dialog, which in
+         every one of these is the close button -- and a close button carries
+         a tooltip. Opened from the keyboard, or on arrival via ?wifi with no
+         pointer interaction at all, that focus does match :focus-visible, so
+         the guard in the tip code is right to let it through and the tip
+         appears unasked, sitting over the dialog's own heading.
+
+         The heading is the better landing place anyway: a screen reader then
+         announces what the dialog is for instead of "Close, button". */
+      if (!d.querySelector('[autofocus]')) {
+        var h = d.querySelector('.modal__title');
+        if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+      }
     }
 
     function closeDialog(d) {
@@ -4453,7 +4499,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
               '<label for="wf-ssid">Network name</label>' +
               '<div class="wf-input">' + svg('wifi') +
                 '<input id="wf-ssid" type="text" autocomplete="off" autocapitalize="none" ' +
-                'spellcheck="false" placeholder="Exactly as it appears" value="' + esc(d.ssid || '') + '">' +
+                'spellcheck="false" placeholder="Exactly as it appears" autofocus ' +
+                'value="' + esc(d.ssid || '') + '">' +
               '</div>' +
             '</div>' +
             '<div class="wf-field" data-pass-field' + (d.security === 'nopass' ? ' hidden' : '') + '>' +
@@ -4523,10 +4570,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
               '<button class="wf-peek" type="button" data-wf-copy="ssid" ' +
                 'aria-label="Copy the network name" data-tip="Copy">' + svg('copy') + '</button>' +
             '</div>' +
+            /* Masking is worth something only when there is something to
+               mask. A network from config.js is published with the page, and
+               the code right above it encodes the same password, so dots
+               here would protect nothing and cost a guest a tap. A network
+               typed into this browser is the other case -- it is nowhere
+               else, so it stays behind the eye until asked for. */
             (net.security === 'nopass' ? '' :
               '<div class="wf-row wf-pass">' + svg('lock') +
-                '<code data-pass-text>' + esc('•'.repeat(Math.min(net.password.length, 18))) + '</code>' +
-                '<button class="wf-peek" type="button" data-reveal aria-label="Show password" data-tip="Show">' + svg('eye') + '</button>' +
+                '<code data-pass-text' + (fixed ? ' data-shown="1"' : '') + '>' +
+                  esc(fixed ? net.password : '•'.repeat(Math.min(net.password.length, 18))) + '</code>' +
+                (fixed ? '' :
+                  '<button class="wf-peek" type="button" data-reveal aria-label="Show password" data-tip="Show">' +
+                    svg('eye') + '</button>') +
                 '<button class="wf-peek" type="button" data-wf-copy="pass" ' +
                   'aria-label="Copy password" data-tip="Copy">' + svg('copy') + '</button>' +
               '</div>') +
@@ -4811,6 +4867,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       else if (event.target.closest('[data-close-emails]')) closeEmailer();
     });
     wireDismiss(dlg);
+
+    /* ?emails opens the chooser on arrival, the same way ?wifi opens the
+       code: a link to hand someone who only wants to write to you, with no
+       hunting for the button. Read as a flag, so ?emails, ?emails=1 and
+       ?utm_source=card&emails all work while ?emailsomething does not, and
+       it is left on the address so a bookmark of it still does this.
+
+       Only one of the two can win if both are present -- they are modal
+       dialogs -- and ?wifi is checked later and would simply replace this
+       one, so it is left to do that rather than being special-cased. */
+    if (/[?&]emails(=|&|$)/.test(location.search) && dlg) {
+      setTimeout(openEmailer,
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420);
+    }
 
     /* ---------------- Structured data ----------------
        Emitted from config rather than hand-maintained in the head, so the

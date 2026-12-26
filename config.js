@@ -337,7 +337,7 @@ window.LINKTREE_CONFIG = {
     },
     setupTitle: "Share your Wi-Fi",
     setupSub: "Guests scan a code instead of typing a password.",
-    readyTitle: "Wi-Fi",
+    readyTitle: "Kiarash Portable Wi-Fi",
     readySub: "Scan to join. No typing.",
     // The Apple configuration profile button. `profile: false` removes it;
     // the code, the name and the password are unaffected.
@@ -345,8 +345,8 @@ window.LINKTREE_CONFIG = {
     profileLabel: "Install on iPhone, iPad or Mac",
     profileHint: "Adds the network to Settings, so the device rejoins on its own.",
     privacy: "Kept in this browser only. It is never uploaded, and never part of this page.",
-    iosHint: "Open the Camera app and point it at the code.",
-    androidHint: "Camera or Google Lens, then tap to join.",
+    iosHint: "Open Camera and point it at the code.",
+    androidHint: "Camera or Google Lens, then tap.",
     codeLabel: "Wi-Fi QR code",
   },
 
