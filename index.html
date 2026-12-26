@@ -4341,8 +4341,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       if (cfg.enabled === false) { btn.remove(); box.remove(); return; }
 
       var KEY = 'linktree-wifi';
-      var net = null;
-      try { net = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { net = null; }
+
+      /* Two ways to have a network, and which one is in play decides what
+         the panel is. A `network` in config.js is published with the page,
+         so every visitor's device can draw the code and the panel is a
+         fixed thing to scan -- no form, nothing to edit, nothing stored.
+         With no network in config.js the panel asks instead and keeps the
+         answer in this browser alone, which is the only way to share a
+         network whose password must not be published. */
+      var fixed = cfg.network && cfg.network.ssid ? cfg.network : null;
+      var net = fixed;
+      if (!fixed) {
+        try { net = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { net = null; }
+      }
 
       /* The ZXing format, which is what both iOS and Android parse:
          WIFI:T:<WPA|WEP|nopass>;S:<ssid>;P:<password>;H:true;;
@@ -4479,10 +4490,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
               '<li>' + svg('phone') + '<span><b>iPhone / iPad</b> &middot; ' + esc(apple) + '</span></li>' +
               '<li>' + svg('phone') + '<span><b>Android</b> &middot; ' + esc(robot) + '</span></li>' +
             '</ul>' +
-            '<div class="wf-acts">' +
-              '<button type="button" data-edit>' + svg('pencil') + 'Edit</button>' +
-              '<button type="button" data-forget>' + svg('trash') + 'Forget</button>' +
-            '</div>' +
+            /* Edit and Forget act on this browser's copy. A network that
+               came from config.js has no browser copy to act on, so the
+               buttons would be two ways of doing nothing. */
+            (fixed ? '' :
+              '<div class="wf-acts">' +
+                '<button type="button" data-edit>' + svg('pencil') + 'Edit</button>' +
+                '<button type="button" data-forget>' + svg('trash') + 'Forget</button>' +
+              '</div>') +
           '</div></div>';
       }
 
@@ -4556,8 +4571,29 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       });
       box.addEventListener('input', sync);
 
-      btn.addEventListener('click', function () { draw(); openDialog(box); });
+      function open_() { draw(); openDialog(box); }
+      btn.addEventListener('click', open_);
       box.addEventListener('close', function () { box.classList.remove('is-closing'); });
+
+      /* ?wifi opens the code the moment the page does, which is what goes
+         on a printed card or a sign by the door -- one link, no hunting
+         for a button. It is read as a flag, so ?wifi, ?wifi=1 and
+         ?utm_source=card&wifi all work.
+
+         Deliberately NOT history.replaceState'd away: a visitor who
+         bookmarks or shares the address they were given should get the
+         same thing back. The dialog is closed normally, so the page
+         underneath is one tap away. */
+      if (/[?&]wifi(=|&|$)/.test(location.search)) {
+        /* After the first paint, so the code does not land on top of a
+           half-drawn page -- and after the butterfly's intro has had the
+           focus it sets on load. */
+        /* Reading the media query here rather than the shared `calm`:
+           that is declared further down this same scope, so at this point
+           it is hoisted but still undefined, and the delay would come out
+           right by accident rather than on purpose. */
+        setTimeout(open_, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420);
+      }
     })();
 
     (function qrPanel() {

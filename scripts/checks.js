@@ -76,6 +76,18 @@ const contrast = (a, b) => {
   for (const scheme of ['dark', 'light']) {
     console.log(`\ncontrast — ${scheme}`);
     const page = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: scheme });
+    /* The Wi-Fi panel has two faces and only one is reachable at a time: a
+       network in config.js opens straight to the code, so the form never
+       appears. Taking the network away here puts both in reach of one
+       pass -- the form, then the code it makes -- and the code face is the
+       same either way but for its Edit and Forget buttons, which only the
+       device-local path has and which this way get measured too. */
+    await page.addInitScript(`(function () {
+      var held;
+      Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
+        get: function () { return held; },
+        set: function (v) { delete (v.wifi || {}).network; held = v; } });
+    })();`);
     await page.goto(PAGE);
     await page.waitForTimeout(2200);
 
@@ -1432,13 +1444,19 @@ const contrast = (a, b) => {
           viewport: { width: (opts && opts.width) || 760, height: 1000 },
           colorScheme: 'dark',
         });
-        if (opts && opts.config) await pg.addInitScript(`(function () {
+        /* Most of these exercise the form, which only exists when config.js
+           carries no network of its own. Saying so here rather than
+           inheriting whatever is committed means the checks keep testing
+           the path they are named for after the owner fills `network` in --
+           or takes it out again. */
+        const edit = (opts && opts.config) || 'delete (v.wifi || {}).network';
+        await pg.addInitScript(`(function () {
           var held;
           Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
             get: function () { return held; },
-            set: function (v) { ${opts.config}; held = v; } });
+            set: function (v) { ${edit}; held = v; } });
         })();`);
-        await pg.goto(PAGE);
+        await pg.goto(PAGE + ((opts && opts.query) || ''));
         await pg.waitForTimeout(1200);
         return pg;
       };
@@ -1505,16 +1523,15 @@ const contrast = (a, b) => {
         /* Not in the rendered document: the code encodes it, but no element
            may carry it as text or as an attribute a reader could copy. */
         const inDom = await pg.evaluate((s) => document.documentElement.outerHTML.indexOf(s) !== -1, secret);
-        /* Not in what is committed, which is the part that cannot be undone. */
+        /* Not in what is committed. config.js may now hold a network on
+           purpose -- a hotspot the owner is content to publish -- but a
+           password typed into the panel is the other case, the one that
+           must not be published, so none of it may reach a file. */
         const onDisk = ['index.html', 'config.js'].some((f) =>
           fs.readFileSync(path.resolve(__dirname, '..', f), 'utf8').indexOf(secret) !== -1);
-        /* And config.js must not grow credential keys at all. */
-        const cfgText = fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8');
-        const cfgKeys = /\bwifi\s*:\s*\{[^}]*\b(ssid|password|psk|passphrase)\s*:/i.test(cfgText);
-        !inDom && !onDisk && !cfgKeys
-          ? ok('the network stays on the device — not in the DOM, not in the repo')
-          : bad(`the Wi-Fi password leaked: in the DOM ${inDom}, in a committed file ${onDisk}, ` +
-                `config.js has credential keys ${cfgKeys}`);
+        !inDom && !onDisk
+          ? ok('a network typed into the panel stays there — not in the DOM, not in the repo')
+          : bad(`the typed Wi-Fi password leaked: in the DOM ${inDom}, in a committed file ${onDisk}`);
         await pg.close();
       }
 
@@ -1559,16 +1576,91 @@ const contrast = (a, b) => {
         await pg.close();
       }
 
+      /* --- a network committed to config.js --- */
+      {
+        /* Read from the file rather than restated here: a check that
+           carries its own copy of the answer passes after the real one is
+           edited, which is the moment it was meant to speak up. */
+        const cfg = (() => {
+          const held = {};
+          const sandbox = { window: held };
+          require('vm').runInNewContext(
+            fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8'), sandbox);
+          return (held.LINKTREE_CONFIG || {}).wifi || {};
+        })();
+        if (!cfg.network || !cfg.network.ssid) {
+          ok('config.js carries no network — the panel asks for one instead (checked above)');
+        } else {
+          const n = cfg.network;
+          /* config.js is published whole, so this is deliberate, not a
+             leak. What it must not be is wrong: a code built from a stale
+             password scans perfectly and then fails to join, which is the
+             worst way for this to break. */
+          const pg = await openPanel({ config: '0' });   // leave config alone
+          await pg.click('#wifibtn');
+          await pg.waitForSelector('.wf-code');
+          const got = await readCode(pg);
+          const state = await pg.evaluate(() => ({
+            form: document.querySelectorAll('#wf-ssid').length,
+            acts: document.querySelectorAll('.wf-acts').length,
+            stored: localStorage.getItem('linktree-wifi'),
+            title: (document.querySelector('#wifibox .modal__title') || {}).textContent,
+          }));
+          got === wanted(n) && state.form === 0 && state.acts === 0 &&
+            state.stored === null && state.title === n.ssid
+            ? ok(`the network in config.js opens straight to its code (${JSON.stringify(n.ssid)})`)
+            : bad(`config.js network: code ${JSON.stringify(got)} wanted ${JSON.stringify(wanted(n))}, ` +
+                  `form shown ${state.form}, edit/forget ${state.acts}, ` +
+                  `stored ${state.stored}, title ${JSON.stringify(state.title)}`);
+          await pg.close();
+
+          /* A password left at its placeholder makes a code that scans and
+             fails, and looks entirely fine while doing it. */
+          /PUT-THE-PASSWORD-HERE|REPLACE|CHANGEME|xxxx/i.test(n.password || '') && n.security !== 'nopass'
+            ? bad('config.js still has the placeholder in wifi.network.password — the code ' +
+                  'scans and then fails to join. Put the real password there, or take ' +
+                  '`network` out and let the panel ask for it instead.')
+            : ok('the committed network has a real password, not the placeholder');
+        }
+      }
+
+      /* --- ?wifi opens the code on arrival ---
+         This is the link for a printed card or a sign by the door, so what
+         matters is that it works with other parameters beside it and that
+         it is not matched by a different parameter that merely starts the
+         same way. */
+      {
+        const cases = [
+          ['?wifi', true], ['?wifi=1', true], ['?utm_source=card&wifi', true],
+          ['?wifibar', false], ['', false],
+        ];
+        const wrong = [];
+        for (const [query, want] of cases) {
+          const pg = await openPanel({ query, config: '0' });
+          await pg.waitForTimeout(700);
+          const open_ = await pg.evaluate(() => !!document.querySelector('#wifibox[open]'));
+          if (open_ !== want) wrong.push(`${query || '(none)'} opened=${open_}, wanted ${want}`);
+          await pg.close();
+        }
+        wrong.length === 0
+          ? ok('?wifi opens the code on arrival, and nothing else does')
+          : bad('the ?wifi link: ' + wrong.join('; '));
+      }
+
       /* --- the switch in config.js --- */
       {
-        const pg = await openPanel({ config: 'v.wifi = { enabled: false }' });
+        /* With ?wifi on the address, because a card handed out before the
+           feature was switched off is exactly when this has to hold. */
+        const pg = await openPanel({ config: 'v.wifi = { enabled: false }', query: '?wifi' });
+        await pg.waitForTimeout(700);
         const gone = await pg.evaluate(() => ({
           chip: !document.getElementById('wifibtn'),
           dialog: !document.getElementById('wifibox'),
+          opened: !!document.querySelector('#wifibox[open]'),
         }));
-        gone.chip && gone.dialog
-          ? ok('wifi.enabled false takes the button and the panel away')
-          : bad(`enabled:false left chip=${!gone.chip}, dialog=${!gone.dialog}`);
+        gone.chip && gone.dialog && !gone.opened
+          ? ok('wifi.enabled false takes the button, the panel and the ?wifi link away')
+          : bad(`enabled:false left chip=${!gone.chip}, dialog=${!gone.dialog}, opened=${gone.opened}`);
         await pg.close();
       }
 
@@ -2342,10 +2434,23 @@ const contrast = (a, b) => {
     await page.click('#theme');
     await page.waitForTimeout(4800);          // circle has long since passed the rows
     const inside = await shot();
-    await page.waitForTimeout(2000);          // transition over, real DOM painting
-    /* The page resumes the pan on vt.finished, which undoes the freeze above
-       — so put the wallpaper back where it was for the second capture. Not
-       doing this reads 2.78%, all of it wallpaper that has moved on. */
+    /* Wait for the thing itself, not for a length of time. The page clears
+       --wipe-r and resumes the pan in the same vt.finished handler, so that
+       property going away is the exact moment the wipe is over.
+
+       A fixed 2000ms wait was a race, and it lost about one run in three
+       under the load of a full suite: when the transition ran long the
+       rewind below landed BEFORE vt.finished, which then resumed the pan,
+       and the wallpaper drifted through the final wait. That read 1.47%
+       and blamed the glass for it -- while the same build measured 0.00%
+       on an idle machine, which is how a timing race looks when you only
+       ever see the number. */
+    await page.waitForFunction(
+      () => !document.documentElement.style.getPropertyValue('--wipe-r'), null,
+      { timeout: 15000 });
+    /* Resuming the pan undoes the freeze above, so put the wallpaper back
+       where it was for the second capture. Not doing this reads 2.78%, all
+       of it wallpaper that has moved on. */
     await rewind(frozenAt);
     await page.waitForTimeout(200);
     const outside = await shot();

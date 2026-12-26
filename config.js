@@ -302,22 +302,37 @@ window.LINKTREE_CONFIG = {
   },*/
 
   /* ---------------------------------------------------------------- */
-  /* Wi-Fi sharing. A guest points a camera at a code and joins, instead  */
-  /* of you reading a password out letter by letter.                     */
+  /* Wi-Fi sharing. A guest points a camera at a code and joins,         */
+  /* instead of you reading a password out letter by letter. Both iOS    */
+  /* and Android read the format from the camera app, no app needed.     */
   /*                                                                     */
-  /* THERE IS NO SSID OR PASSWORD HERE, AND THERE MUST NOT BE. This page  */
-  /* is public: anything in this file is readable by anyone on the        */
-  /* internet, and a Wi-Fi password is the one thing you cannot take      */
-  /* back once it is out. The network is entered in the panel itself and  */
-  /* kept in that browser's local storage, on that device only. It never  */
-  /* reaches this repository and never appears in the page's source, so   */
-  /* only a device you have set up can show the code. Guests scan it off  */
-  /* your screen.                                                        */
+  /* READ THIS BEFORE YOU FILL IN `network`. Everything in this file is  */
+  /* published: this page is public, so the password below is readable   */
+  /* by anyone who finds the site, and stays readable in this            */
+  /* repository's history even after you change it here. Anyone with it  */
+  /* who is within radio range can join. That is a reasonable trade for  */
+  /* a phone hotspot or a guest network you are happy to hand out; it is */
+  /* not one for a home or office network. Change the password here when */
+  /* you change it on the router, or the code will quietly stop working. */
   /*                                                                     */
-  /* These are only the words on the panel. `enabled: false` removes the  */
-  /* toolbar button and the panel entirely.                              */
+  /* Leave `network` out entirely and the panel asks for the details     */
+  /* instead and keeps them in that browser alone, so they are never     */
+  /* published -- the right choice for a network you cannot share.       */
+  /*                                                                     */
+  /* `enabled: false` removes the button, the panel and the ?wifi link   */
+  /* completely. Adding `?wifi` to the page's address opens the code     */
+  /* straight away, which is what to put on a printed card or a sign.    */
   wifi: {
     enabled: true,
+    network: {
+      ssid: "Kiarash Portable WiFi",
+      // Replace this with the hotspot's real password before you publish.
+      password: "PUT-THE-PASSWORD-HERE",
+      // "WPA" covers WPA, WPA2 and WPA3. Also "WEP", or "nopass" for an
+      // open network, which ignores the password above.
+      security: "WPA",
+      hidden: false,
+    },
     setupTitle: "Share your Wi-Fi",
     setupSub: "Guests scan a code instead of typing a password.",
     readySub: "Scan to join. No typing.",

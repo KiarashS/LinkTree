@@ -1057,17 +1057,27 @@ A toolbar button opens a panel that turns a network into a QR code. A guest
 points a camera at it and joins — no password read out letter by letter, no
 `1` that might be an `l`.
 
-**The network is not in `config.js`, and it must never be.** This page is
-public, so anything committed here is readable by anyone on the internet,
-and a Wi-Fi password is the one thing you cannot take back once it is out —
-publishing it hands the network to anyone who finds the page and is within
-radio range. Instead the panel asks for it, keeps it in that browser's
-`localStorage`, and draws the code on the device. Nothing is uploaded,
-nothing is in the page's source, and only a device you have set up can show
-a code at all. Guests scan it off your screen. `config.js` holds the panel's
-wording and an `enabled` switch, nothing else.
+**There are two ways to hold the network, and the choice is a security
+decision, not a convenience one.**
 
-That constraint is also why there is **a QR encoder in `index.html`**. The
+A `network` in `config.js` is **published with the page**. Every visitor's
+device can then draw the code, the panel opens straight to it, and the
+address `?wifi` is enough on its own — put it on a printed card or a sign
+and nobody has to find a button. The cost is that the password is readable
+by anyone who finds the site, stays readable in this repository's history
+after you change it, and lets anyone who has it join while they are within
+radio range. That is a fair trade for a phone hotspot or a guest network
+you are content to hand out, and a bad one for a home or office network.
+
+Leave `network` out and the panel asks instead, keeps the answer in that
+browser's `localStorage`, and draws the code there. Nothing is uploaded,
+nothing is in the page's source, and only a device you have set up can show
+a code at all — so guests scan it off your screen. This is the only way to
+share a network whose password must not be published.
+
+`enabled: false` removes the button, the panel and the `?wifi` link.
+
+The second mode is why there is **a QR encoder in `index.html`**. The
 easy way to make a QR code is to ask a service for one, which would mean
 sending the password to a third party — and a password that leaves the
 device is no longer a password. So the page encodes it itself: ISO 18004,
@@ -1109,9 +1119,16 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Seven checks cover the panel, including that the password appears **neither
-in the rendered DOM nor in any committed file**, and that `config.js` has
-not grown an `ssid` or `password` key.
+Ten checks cover the panel. They inject the config they need rather than
+inheriting whatever is committed, so each keeps testing the mode it is
+named for however `network` is set: the published-network path opens
+straight to its code with nothing stored, the device-local path keeps a
+typed password **out of the rendered DOM and out of every committed file**,
+`?wifi` opens the code on arrival while a parameter that merely starts the
+same way does not, and `enabled: false` beats all of it. One check fails if
+the committed password is still the placeholder — a stale or unreplaced
+password builds a code that scans perfectly and then fails to join, which
+is the worst way for this to break.
 
 ### The social preview card
 
@@ -1469,7 +1486,8 @@ address-for-address, the no-JS fallback still reaching a link, feed ordering,
 and the JSON-LD parsing.
 
 It also guards the Wi-Fi panel — that its code decodes to the right
-payload, and that the password reaches neither the DOM nor the repo — the
+payload, and that a password typed into it reaches neither the DOM nor the
+repo — the
 social preview card against drifting away from the page,
 the roles in its alt text, and the five cases of the availability pill's end
 date.
