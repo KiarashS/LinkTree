@@ -1707,6 +1707,75 @@ const contrast = (a, b) => {
         await pg.close();
       }
 
+      /* --- tap outside to close, tap inside to carry on ---
+         Both halves matter equally: a dialog that will not dismiss traps
+         someone on a phone, and one that dismisses on any tap closes the
+         moment a guest touches the code to look closer. */
+      {
+        const pg = await browser.newPage({ viewport: { width: 760, height: 1000 } });
+        await pg.goto(PAGE + '?wifi');
+        await pg.waitForTimeout(1400);
+        const opened = await pg.evaluate(() => !!document.querySelector('#wifibox[open]'));
+        /* The code itself, which is the thing a guest is most likely to
+           prod, and which sits in the middle of the panel. */
+        await pg.click('#wifibox .qr-tile');
+        await pg.waitForTimeout(400);
+        const survivedInside = await pg.evaluate(() => !!document.querySelector('#wifibox[open]'));
+        await pg.mouse.click(24, 24);
+        await pg.waitForTimeout(700);
+        const closedOutside = !await pg.evaluate(() => !!document.querySelector('#wifibox[open]'));
+        await pg.close();
+
+        /* Esc goes through the same helper, so it is checked with it -- but
+           on a page of its own. Reopening the panel here meant clicking the
+           toolbar button, which a dialog that failed to close is still
+           covering: the click timed out and took the whole suite with it,
+           so the one thing this check exists to report never got said. A
+           check that throws is worse than one that fails. */
+        const esc = await browser.newPage({ viewport: { width: 760, height: 1000 } });
+        await esc.goto(PAGE + '?wifi');
+        await esc.waitForTimeout(1400);
+        await esc.keyboard.press('Escape');
+        await esc.waitForTimeout(800);
+        const closedByEsc = !await esc.evaluate(() => !!document.querySelector('#wifibox[open]'));
+        await esc.close();
+
+        opened && survivedInside && closedOutside && closedByEsc
+          ? ok('the Wi-Fi panel closes on a tap outside and on Escape, and stays for a tap inside')
+          : bad(`opened ${opened}, survived a tap on the code ${survivedInside}, ` +
+                `closed on a tap outside ${closedOutside}, closed on Escape ${closedByEsc}`);
+      }
+
+      /* --- the two rows say what they are ---
+         A lock could as easily mean "this network is secured" as "this is
+         the password", so the words settle it. Inline, because stacking
+         them above the values costs 40px on a panel that only just fits. */
+      {
+        const pg = await browser.newPage({ viewport: { width: 760, height: 1000 } });
+        await pg.goto(PAGE + '?wifi');
+        await pg.waitForTimeout(1400);
+        const r = await pg.evaluate(() => {
+          const cfg = (window.LINKTREE_CONFIG.wifi || {});
+          const key = (sel) => {
+            const k = document.querySelector(sel + ' .wf-key');
+            return k ? k.textContent : null;
+          };
+          const rows = [...document.querySelectorAll('#wifibox .wf-row')]
+            .map((x) => Math.round(x.getBoundingClientRect().height));
+          return { net: key('.wf-net'), pass: key('.wf-pass'),
+                   wantNet: cfg.nameLabel, wantPass: cfg.passLabel, rows };
+        });
+        /* One line each: a label that pushed its row onto two lines would
+           have bought clarity with the height this panel does not have. */
+        const oneLine = r.rows.length === 2 && r.rows.every((h) => h <= 56);
+        r.net === r.wantNet && r.pass === r.wantPass && oneLine
+          ? ok(`the rows are labelled ${JSON.stringify(r.net)} and ${JSON.stringify(r.pass)}, on one line each`)
+          : bad(`labels: name ${JSON.stringify(r.net)} (want ${JSON.stringify(r.wantNet)}), ` +
+                `password ${JSON.stringify(r.pass)} (want ${JSON.stringify(r.wantPass)}), ` +
+                `row heights ${r.rows.join('/')}px`);
+        await pg.close();
+      }
+
       /* --- opening a dialog must not raise a tooltip ---
          showModal focuses the first focusable thing, which is the close
          button, and that button carries a tip. Opened from the keyboard or

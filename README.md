@@ -1081,6 +1081,14 @@ a laptop, a console or a guest reading it out needs the two strings. The
 password is monospace, where a lowercase `l` and a digit `1` cannot be
 confused.
 
+Both rows carry a word — `Network`, `Password` — set **inline rather than
+stacked above the value**, the way the setup form's labels are. A lock icon
+could as easily mean "this network is secured" as "this is the password",
+so the word settles it; stacked, the two labels would have cost 40px of
+height on a panel that only just fits. A check holds each row to one line,
+so a longer word in another language cannot buy that clarity back with the
+height.
+
 Whether it is masked follows from which mode is in play, rather than being
 a setting. A **published** password is plain on screen: `config.js` is in
 the page's source and the code directly above it encodes the same string,
@@ -1146,7 +1154,7 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Eighteen checks cover the panel. They inject the config they need rather than
+Twenty-one checks cover the panel. They inject the config they need rather than
 inheriting whatever is committed, so each keeps testing the mode it is
 named for however `network` is set: the published-network path opens
 straight to its code with nothing stored, the device-local path keeps a

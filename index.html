@@ -2174,6 +2174,19 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    which turned the lock in this row into a 300px slab. */
 .wf-row > svg { width: 17px; height: 17px; flex: none; color: var(--text-faint); }
 .wf-peek svg { width: 17px; height: 17px; }
+/* Inline, not stacked above the value the way the form's labels are: a
+   lock could just as well mean "this network is secured" as "this is the
+   password", and the two words settle it -- but stacking them would cost
+   40px of height on a panel that was fought back under the fold a commit
+   ago. Beside the value they cost nothing. */
+.wf-key {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
 .wf-row code {
   flex: 1;
   min-width: 0;
@@ -4402,17 +4415,17 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
        A guest points a camera at the code and joins, with no password
        typed out loud or spelled letter by letter.
 
-       The network's details are NOT in config.js and never reach the
-       repository. This page is public: anything committed here is readable
-       by anyone on the internet, and a Wi-Fi password is exactly the thing
-       you cannot take back once it is. So the owner enters it once in the
-       panel, it is kept in this browser's localStorage, and the code is
-       drawn on the device. Guests scan it off the screen. Nothing is
-       uploaded, and nothing is in the page's source.
+       Two modes, and which one is in play is a security decision rather
+       than a convenience one. A `network` in config.js is published with
+       the page -- readable by anyone who finds the site, and readable in
+       the repository's history afterwards -- which is a fair trade for a
+       phone hotspot and a bad one for a home network. With no network
+       there the panel asks instead and keeps the answer in this browser
+       alone, so it reaches neither the page's source nor the repository.
 
-       That is also why the encoder above is in this file rather than a QR
-       service being called: a password that leaves the device is no longer
-       a password. */
+       That second mode is why the encoder above is in this file rather
+       than a QR service being called: a password that leaves the device is
+       no longer a password. */
     (function wifiPanel() {
       var box = document.getElementById('wifibox');
       var btn = document.getElementById('wifibtn');
@@ -4566,6 +4579,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
           '<div class="modal__body"><div class="wf-code">' +
             '<div class="qr-tile">' + svgFor(text) + '</div>' +
             '<div class="wf-row wf-net">' + svg('wifi') +
+              '<span class="wf-key">' + esc(cfg.nameLabel || 'Network') + '</span>' +
               '<code data-ssid-text>' + esc(net.ssid) + '</code>' +
               '<button class="wf-peek" type="button" data-wf-copy="ssid" ' +
                 'aria-label="Copy the network name" data-tip="Copy">' + svg('copy') + '</button>' +
@@ -4578,6 +4592,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
                else, so it stays behind the eye until asked for. */
             (net.security === 'nopass' ? '' :
               '<div class="wf-row wf-pass">' + svg('lock') +
+                '<span class="wf-key">' + esc(cfg.passLabel || 'Password') + '</span>' +
                 '<code data-pass-text' + (fixed ? ' data-shown="1"' : '') + '>' +
                   esc(fixed ? net.password : '•'.repeat(Math.min(net.password.length, 18))) + '</code>' +
                 (fixed ? '' :
@@ -4763,6 +4778,12 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         }
       });
       box.addEventListener('input', sync);
+
+      /* Tap outside to close, and Esc animates out rather than snapping.
+         The other two dialogs already do this; nothing about this one
+         wants to behave differently. The handler above only acts on its
+         own buttons, so the two listeners cannot fight. */
+      wireDismiss(box);
 
       function open_() { draw(); openDialog(box); }
       btn.addEventListener('click', open_);

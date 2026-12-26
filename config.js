@@ -338,6 +338,8 @@ window.LINKTREE_CONFIG = {
     setupTitle: "Share your Wi-Fi",
     setupSub: "Guests scan a code instead of typing a password.",
     readyTitle: "Kiarash Portable Wi-Fi",
+    nameLabel: "Network",
+    passLabel: "Password",
     readySub: "Scan to join. No typing.",
     // The Apple configuration profile button. `profile: false` removes it;
     // the code, the name and the password are unaffected.
