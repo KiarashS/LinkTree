@@ -337,7 +337,11 @@ window.LINKTREE_CONFIG = {
     },
     setupTitle: "Share your Wi-Fi",
     setupSub: "Guests scan a code instead of typing a password.",
-    readyTitle: "Kiarash Portable Wi-Fi",
+    // First person, like "My Free Time:" and "Share your Wi-Fi" above it.
+    // Every heading on this page speaks as you rather than about you, and
+    // the name a guest needs is on the Network row under the code anyway,
+    // in the form a device actually matches.
+    readyTitle: "My Portable Wi-Fi",
     nameLabel: "Network",
     passLabel: "Password",
     readySub: "Scan to join. No typing.",
