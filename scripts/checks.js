@@ -1707,6 +1707,67 @@ const contrast = (a, b) => {
         await pg.close();
       }
 
+      /* --- nothing warm shows before the wallpaper paints ---
+         The sheet carries the wallpaper, but not from the first frame: the
+         file has to be fetched and decoded, and whatever is under it is
+         what a reader sees until then. That used to be the Golden Gate
+         mesh, in a palette unrelated to the wallpaper, so the page opened
+         on an orange wash and swapped. The sheet is hidden here rather
+         than the request blocked, because the suite runs on file:// where
+         interception is unreliable -- and hiding it is the same state the
+         decode gap produces, held still. */
+      {
+        const wrong = [];
+        /* Both routes to a theme, because they are different selectors and
+           a token can be defined on one and missed on the other. The media
+           query is what a visitor gets by their system setting; the
+           attribute is what the toggle writes. A --wall-base defined only
+           for the media query leaves a toggled-to-dark page falling back
+           to the :root value, which is the LIGHT one -- a white flash in
+           dark mode, worse than the bug being fixed, and invisible to a
+           check that only ever emulates the query. */
+        const CASES = [['dark', null], ['light', null],
+                       ['dark', 'dark'], ['light', 'light']];
+        for (const [scheme, attr] of CASES) {
+          const how = attr ? `${scheme} by toggle` : `${scheme} by system`;
+          const pg = await browser.newPage({ viewport: { width: 390, height: 844 },
+                                             colorScheme: attr ? 'light' : scheme, deviceScaleFactor: 2 });
+          await pg.goto(PAGE);
+          await pg.waitForTimeout(1500);
+          if (attr) {
+            await pg.evaluate((t) => document.documentElement.setAttribute('data-theme', t), attr);
+            await pg.waitForTimeout(400);
+          }
+          await pg.addStyleTag({ content: '.backdrop__sheet { visibility: hidden !important; }' });
+          await pg.waitForTimeout(350);
+          const buf = await pg.screenshot({ clip: { x: 0, y: 0, width: 390, height: 110 } });
+          const png = PNG.sync.read(buf);
+          let n = 0, worst = 0;
+          for (let y = 0; y < png.height; y += 2) {
+            for (let x = 0; x < png.width; x += 2) {
+              const i = (png.width * y + x) << 2;
+              /* Red ahead of blue. Every colour this page uses up here is
+                 blue-violet, so warmth is the mesh and nothing else. */
+              const d = png.data[i] - png.data[i + 2];
+              if (d > 6) { n++; if (d > worst) worst = d; }
+            }
+          }
+          if (n > 60) wrong.push(`${how}: ${n} warm pixels behind the wallpaper, peak r-b ${worst}`);
+          /* And the tone itself must be the theme's own. A dark page
+             falling back to the light base is not warm, so the pixel test
+             above cannot see it; this can. */
+          const base = await pg.evaluate(() =>
+            getComputedStyle(document.querySelector('.backdrop')).backgroundColor);
+          const lum = base.match(/\d+/g).slice(0, 3).map(Number).reduce((a, v) => a + v, 0) / 3;
+          if (scheme === 'dark' && lum > 90) wrong.push(`${how}: the base behind the wallpaper is ${base}, far too light`);
+          if (scheme === 'light' && lum < 120) wrong.push(`${how}: the base behind the wallpaper is ${base}, far too dark`);
+          await pg.close();
+        }
+        wrong.length === 0
+          ? ok('nothing warm shows through before the wallpaper paints (4 ways into a theme)')
+          : bad(wrong.join('; '));
+      }
+
       /* --- tap outside to close, tap inside to carry on ---
          Both halves matter equally: a dialog that will not dismiss traps
          someone on a phone, and one that dismisses on any tap closes the
@@ -2405,9 +2466,15 @@ const contrast = (a, b) => {
       : bad('CSS defaults have drifted from config.js: ' + drift.map(
           (k) => `--${k} is ${cssDefaults[k] || 'unset'} but config says ${fromConfig[k] || 'nothing'}`).join('; '));
 
-    /* And the attribute the CSS is gated on is in the markup, not set late. */
+    /* And the attribute the CSS is gated on is in the markup, not set late.
+       This covers one of the two gaps the mesh could show through -- the
+       wait for config.js -- and it used to claim both. It cannot see the
+       other, the wait for the SVG to decode, which is a paint timing
+       rather than anything in the source, and the mesh was visible there
+       for a second or so while this passed. The warm-pixel check above is
+       what covers that one. */
     /data-wallpaper/.test((html.match(/<html[^>]*>/) || [''])[0])
-      ? ok('data-wallpaper is on <html> in the source, so the mesh never paints')
+      ? ok('data-wallpaper is on <html> in the source, so the wallpaper does not wait for config.js')
       : bad('<html> has no data-wallpaper — the wallpaper waits for config.js again');
   }
 

@@ -836,7 +836,18 @@ files (0.70 and 0.95) rather than at a round number. Raise `k` past about
 They gzip to about **9 KB each**, which is less than a tenth of the WebP
 photographs they replaced, and they do not pixelate on a 6K display.
 
-Behind them, the drawn mesh remains as the fallback for `wallpaper` being
+Behind them there is a **flat tone**, not the mesh: `--wall-base`, sampled
+from each wallpaper's own average over a full-bleed render — `#abb1d5`
+light, `#252837` dark. This matters at load, not at rest. The sheet paints
+the wallpaper, but not from the first frame: the file has to be fetched
+*and decoded*, and whatever sits under it is what a reader sees until then.
+That used to be the mesh, so a page with a wallpaper set opened on an
+orange wash and then swapped it out. It is also the better failure — if the
+file 404s the page rests on its wallpaper's own colour rather than a bridge
+it no longer has. A check hides the sheet, which is that decode gap held
+still, and fails on any warm pixel in either theme.
+
+The drawn mesh remains as the fallback for `wallpaper` being
 unset, in a Golden Gate palette: international orange for the span, low sun
 through fog, washed morning blue, and the bay. Its four colours
 (`--wall-span`, `--wall-haze`, `--wall-sky`, `--wall-water`) are deliberately
@@ -982,8 +993,10 @@ Any raster format works too — the shipped pair is simply vector. Change these
 and change the `--wallpaper` / `--wallpaper-dark` defaults in `index.html` to
 match, or the checks will say so.
 
-The image replaces the drawn mesh, the drawn bokeh switches off (an image
-brings its own edges), and the vignette becomes a flat scrim. That scrim is
+The image replaces the drawn mesh — which gives way to the flat
+`--wall-base` described above, so nothing unrelated shows through before
+the image decodes — the drawn bokeh switches off (an image brings its own
+edges), and the vignette becomes a flat scrim. That scrim is
 not decoration: an image behind 13px body text is where this page's contrast
 gets spent, and `scripts/checks.js` is the arbiter — measured here, a busy
 *photograph* at full strength took light to 4.14:1, under AA.
@@ -1188,7 +1201,7 @@ field early, so the scanner reads a different network or nothing at all. A
 check feeds it an SSID of `Guest;Net,"x":\` with a password of
 `p;ss:w,o"rd\` and decodes the rendered code back.
 
-Twenty-three checks cover the panel. They inject the config they need rather than
+Twenty-four checks cover the panel. They inject the config they need rather than
 inheriting whatever is committed, so each keeps testing the mode it is
 named for however `network` is set: the published-network path opens
 straight to its code with nothing stored, the device-local path keeps a

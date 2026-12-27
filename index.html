@@ -61,6 +61,7 @@
   /* Golden Gate. The wallpaper's palette is deliberately independent of
      accentFrom/accentTo: the brand accent belongs to the name and the
      featured row, and tying the sky to it forces one to follow the other. */
+  --wall-base:     #abb1d5;   /* this theme's wallpaper, averaged; see below */
   --wall-span:     #e8632a;   /* international orange, the bridge itself */
   --wall-haze:     #ffcf8f;   /* low sun through fog */
   --wall-sky:      #9fd3ec;   /* washed morning blue */
@@ -217,6 +218,7 @@
     --shadow-lg:     0 18px 60px rgba(0, 0, 0, 0.55);
     --sheen:         rgba(255, 255, 255, 0.14);
     --blob-opacity:  0.34;
+    --wall-base:     #252837;
     --wall-span:     #c2491d;
     --wall-haze:     #b8742c;
     --wall-sky:      #1d4e6b;
@@ -268,6 +270,7 @@
   --shadow-lg:     0 18px 60px rgba(0, 0, 0, 0.55);
   --sheen:         rgba(255, 255, 255, 0.14);
   --blob-opacity:  0.34;
+  --wall-base:     #252837;
   --wall-span:     #c2491d;
   --wall-haze:     #b8742c;
   --wall-sky:      #1d4e6b;
@@ -577,6 +580,20 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
    vignette becomes a scrim, because a photograph behind 13px body text is
    where this page's contrast gets spent. Raise --wall-scrim if your image is
    busy; `node scripts/checks.js` will tell you when it is enough. */
+/* The mesh underneath has to go as well, and this is the one that was
+   missed. The sheet paints the wallpaper, but not from the first frame:
+   the file has to be fetched and decoded, and until it is, this layer is
+   what is on screen -- the Golden Gate mesh, in a palette deliberately
+   unrelated to anything else here. So a page with a wallpaper set opened
+   on an orange wash and then swapped out from under the reader.
+
+   The mesh earns its place only when there is no wallpaper to replace it.
+   When there is one, this layer becomes a flat tone sampled from that
+   wallpaper's own average -- #abb1d5 light, #252837 dark, measured over a
+   full-bleed render -- so the moment the sheet paints there is nothing to
+   see. It is also the better failure: if the file 404s, the page sits on
+   its wallpaper's own colour rather than a bridge it no longer has. */
+:root[data-wallpaper] .backdrop { background: var(--wall-base); }
 :root[data-wallpaper] .backdrop::after,
 :root[data-wallpaper] .blob { display: none; }
 :root[data-wallpaper] .backdrop::before {
