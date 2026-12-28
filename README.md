@@ -808,30 +808,27 @@ are **vector**, which is the whole reason they suit this page: the artwork is
 long hairline curves, and a sheet of glass can only visibly bend an *edge*.
 Those curves run behind the link rows and bend through them.
 
-`wallpaper.svg` is derived from the dark one rather than drawn separately.
-A naive lightness inversion does not work — the artwork is bright marks on a
-dark field, so inverting leaves a near-blank grey. What works is preserving
-each mark's *deviation* from its field and flipping the direction, so the
-sphere arc, the rays and the starfield stay legible as dark marks on a light
-field. Every `stop-color` and `fill` goes through:
+Both are the artwork as supplied. An earlier `wallpaper.svg` was **derived**
+from the dark one by flipping each mark's deviation from its field, because
+no light file was to hand; it is gone. The derivation was a reasonable
+stand-in and it was never the same picture — it carried the dark file's
+tonality remapped, not the light variant's own geometry.
 
-```python
-nl = max(0.08, min(0.995, 0.96 - l * 1.15))   # lightness, flipped
-ns = min(s * 2.0, 0.34)                        # saturation, lifted and capped
-```
+Replacing it moved three things, all measured:
 
-**That `1.15` is the number to watch.** It was `0.80` at first, with a base of
-`0.95`, which maps the original into a narrow band near white — and near
-white a given luminance step is worth far less to the eye than the same step
-near black. Both wallpapers then measured a similar *luminance ratio* while
-light plainly read as the flatter image. Compared in CIELAB L\*, where the
-eye actually judges it, the flattened file carried a spread of **4.4** against
-dark's **6.3**; at `1.15` it reads **6.0**.
+| | derived | supplied |
+|---|---|---|
+| light contrast, worst of 50 spots | 5.19:1 | **5.64:1** |
+| L\* texture against dark | 4.6 vs 4.2 | **4.0 vs 4.2** |
+| mean tone, which `--wall-base` must match | `#abb1d5` | **`#f3f3f8`** |
 
-`scripts/checks.js` compares the two in L\* on a patch of bare wallpaper and
-fails if light drops below 0.8 of dark — a bar that sits between the two
-files (0.70 and 0.95) rather than at a round number. Raise `k` past about
-`1.5` and light becomes *more* textured than dark, which is its own problem.
+The L\* check compares the two wallpapers on a patch of bare wallpaper and
+fails if light drops below 0.8 of dark. It was written because the first
+derivation *was* flat — mapped into a narrow band near white, where a given
+luminance step is worth far less to the eye than the same step near black,
+so both files measured a similar luminance ratio while light plainly read as
+the flatter image. The supplied pair passes it at 0.95 without being asked
+to.
 
 They gzip to about **9 KB each**, which is less than a tenth of the WebP
 photographs they replaced, and they do not pixelate on a 6K display.
@@ -1022,9 +1019,9 @@ Re-encode any raster image you drop in. The Golden Gate pair started as
 and 49 KB. Shipping the originals would have made the wallpaper 99.7% of the
 page weight. The SVGs sidestep this — 9 KB gzipped each, at any resolution.
 
-**On rights:** the dark wallpaper is Microsoft's Fluent Web artwork, supplied
-by the repository owner and here at their decision; the light one is derived
-from it. No licence accompanies either. If you are forking this, replace them
+**On rights:** both wallpapers are Microsoft's Fluent Web artwork, supplied
+by the repository owner and here at their decision. No licence accompanies
+either. If you are forking this, replace them
 with artwork you have the right to publish rather than inheriting that
 choice. (The Golden Gate pair this replaced was Apple's, and carried the same
 caveat.)

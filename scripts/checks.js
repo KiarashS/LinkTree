@@ -224,7 +224,11 @@ const contrast = (a, b) => {
 
   /* ---- 3. Links are real, and the page is quiet ---- */
   console.log('\ncontent');
-  const page = await browser.newPage({ viewport: { width: 900, height: 1400 } });
+  /* Light, and say so. This page took the default scheme, which is light,
+     so every wallpaper check below has always run on the light artwork by
+     accident rather than by choice — and the motion bar underneath was
+     calibrated as though it were dark. */
+  const page = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'light' });
   /* Console errors are buffered with where they came from, and filtered once
      the page has told us which feed is live — reading config.js as text would
      match a commented-out block, which is exactly how you turn the section
@@ -2275,7 +2279,7 @@ const contrast = (a, b) => {
           const shot = async (f) => { await step(f); await page.waitForTimeout(200);
                                       return PNG.sync.read(await page.screenshot()); };
           const win = 5000 / (2 * dur);          // 5s as a fraction of the full path
-          let worst = 101, worstAt = 0;
+          let worst = 101, worstAt = 0, best = 0;
           for (let i = 0; i < 8; i++) {
             const from = i / 8;
             const a = await shot(from), b = await shot(from + win);
@@ -2286,16 +2290,39 @@ const contrast = (a, b) => {
             }
             const pct = n / (a.width * a.height) * 100;
             if (pct < worst) { worst = pct; worstAt = Math.round(from * 100); }
+            if (pct > best) best = pct;
           }
-          /* 18 sits between the two shapes rather than at a round number.
-             Measured at this duration: the elliptical pan's worst window is
-             28%, the same page with the quarter-cycle offset removed — so
-             both axes turn together and the path is a diagonal with dead
-             ends again — is 10%, and the backdrop that shipped looking
-             static was 2.2%. A bar of 10 passed the broken shape. */
-          worst > 18
-            ? ok(`the wallpaper moves wherever you arrive (worst 5s window ${worst.toFixed(0)}%, at ${worstAt}% of the path)`)
-            : bad(`arriving at ${worstAt}% of the path, only ${worst.toFixed(1)}% of the wallpaper moves in 5s`);
+          /* Two questions, because one absolute number could not answer
+             both — and could not survive a change of wallpaper.
+
+             EVENNESS, worst window over best, is the real test and it is
+             artwork-independent. The bug this exists for is dead zones: a
+             path where the motion a visitor sees depends on when they
+             arrived. Measured on both wallpapers at this size, the ellipse
+             reads 0.75 light and 0.70 dark; the same page with the
+             quarter-cycle offset removed, so both axes turn together and
+             the path is a diagonal again, reads 0.25 in BOTH. The gap is
+             wide and sits in the same place whatever is on screen.
+
+             FLOOR, the worst window itself, catches what evenness cannot:
+             a path that is perfectly even and barely moves. This one is
+             artwork-dependent, and that is the point — it is about what a
+             person can see, and a gentler image genuinely shows less. The
+             light artwork is the stricter of the two (ellipse worst 11.9%
+             against dark's 30.4%), so clearing it here clears it there.
+
+             An absolute bar alone cannot do this job. The old 18 was set
+             when the light wallpaper was a tone-mapped copy of the dark
+             one; the real light artwork cannot reach it even with a
+             perfect path, its BEST window being 15.9%. In the other
+             direction a bar low enough for light, 9, lets dark's broken
+             diagonal through at 12.5%. Only evenness separates that. */
+          const even = best ? worst / best : 0;
+          even > 0.5 && worst > 9
+            ? ok(`the wallpaper moves wherever you arrive (worst 5s window ${worst.toFixed(0)}%, ` +
+                 `${(even * 100).toFixed(0)}% as much as its best, at ${worstAt}% of the path)`)
+            : bad(`arriving at ${worstAt}% of the path, ${worst.toFixed(1)}% of the wallpaper moves in 5s ` +
+                  `— ${(even * 100).toFixed(0)}% of what it moves at its best (want over 50%, and over 9%)`);
           await page.reload();
           await page.waitForTimeout(2200);
           await hideSnow(page);
