@@ -79,7 +79,7 @@ dependencies, no tracking — just three files you can drop on any static host.
 
 Built-in icons: `tennis`, `walking`, `cooking`, `gaming`, `watch`, `cycling`,
 `book`, `swimming`,
-`github`, `linkedin`, `x`, `facebook`, `instagram`, `youtube`,
+`github`, `gitlab`, `linkedin`, `x`, `facebook`, `instagram`, `youtube`,
 `telegram`, `whatsapp`, `medium`, `devto`, `dribbble`, `mastodon`, `scholar`,
 `academic`, `arxiv`, `researchgate`, `donate`, `coffee`, `mail`, `globe`, `blog`,
 `rss`, `docs`, `resume`,

@@ -2186,12 +2186,71 @@ const contrast = (a, b) => {
     const known = new Set(
       [...table.slice(0, table.indexOf('\n    };')).matchAll(/^\s{6}([A-Za-z_$][\w$]*)\s*:\s*\['[fs]'/gm)]
         .map((m) => m[1]));
-    const asked = await page.evaluate(() =>
-      ((window.LINKTREE_CONFIG.interests || {}).items || []).map((i) => i.icon));
+    /* Interests, socials AND links. It used to read only the interests,
+       which left the pills and the rows unguarded -- and those are where a
+       typo is hardest to notice, because a social is one glyph with no
+       label beside it. */
+    const asked = await page.evaluate(() => {
+      const c = window.LINKTREE_CONFIG;
+      return [...((c.interests || {}).items || []), ...(c.socials || []), ...(c.links || [])]
+        .map((i) => i.icon).filter(Boolean);
+    });
     const missing = asked.filter((n) => !known.has(n));
     known.size > 5 && asked.length > 0 && missing.length === 0
-      ? ok(`all ${asked.length} interest icons resolve (${known.size} in the table)`)
+      ? ok(`all ${asked.length} icons in use resolve (${known.size} in the table)`)
       : bad(`icons not in the table: ${missing.join(', ') || '(table or config did not parse)'}`);
+
+    /* An icon that ships switched OFF is the one a typo survives in: the
+       resolve-check above reads the live config, so a commented-out entry
+       is invisible to it, and svg() will not fall back for a known NAME
+       with a malformed path -- it renders an empty <svg> and the pill just
+       looks blank. GitLab is shipped that way, ready for a URL, so switch
+       it on the way a reader would and look for ink. */
+    if (PNG) {
+      const pg = await browser.newPage({ viewport: { width: 390, height: 844 },
+                                         deviceScaleFactor: 3, colorScheme: 'light' });
+      await pg.addInitScript(() => {
+        let v;
+        Object.defineProperty(window, 'LINKTREE_CONFIG', { configurable: true,
+          get: () => v,
+          set: (x) => {
+            if (x && x.socials) x.socials.splice(1, 0,
+              { label: 'GitLab', url: 'https://gitlab.com/example', icon: 'gitlab' });
+            v = x;
+          } });
+      });
+      await pg.goto(PAGE);
+      await pg.waitForTimeout(2400);
+      await pg.evaluate(() => document.getAnimations().forEach((a3) => a3.pause()));
+      const box = await pg.evaluate(() => {
+        const el = [...document.querySelectorAll('.social')]
+          .find((e) => /GitLab/i.test(e.getAttribute('aria-label') || ''));
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left), y: Math.round(r.top),
+                 width: Math.round(r.width), height: Math.round(r.height) };
+      });
+      if (!box) {
+        bad('the GitLab social did not render at all');
+      } else {
+        const png = PNG.sync.read(await pg.screenshot({ clip: box }));
+        let ink = 0, n = 0;
+        for (let i2 = 0; i2 < png.data.length; i2 += 4) {
+          n++;
+          if (Math.max(png.data[i2], png.data[i2 + 1], png.data[i2 + 2]) < 150) ink++;
+        }
+        const pct = ink / n * 100;
+        /* The tanuki covers 9.5% of its pill. Both failures land well
+           under the bar, and they are different faults: a malformed path
+           with the name still present reads 0.0% -- an empty <svg> -- and
+           dropping the name from the table falls back to the generic
+           chain link at 3.2%. Both measured, not guessed. */
+        pct > 7
+          ? ok(`the GitLab glyph draws (${pct.toFixed(1)}% of its pill is ink)`)
+          : bad(`the GitLab glyph is blank or wrong: only ${pct.toFixed(1)}% of its pill is ink`);
+      }
+      await pg.close();
+    }
   }
 
   /* Both wallpaper checks below sample the GUTTER beside the rows, which is

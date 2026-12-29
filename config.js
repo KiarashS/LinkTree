@@ -6,7 +6,7 @@
  * itself.
  *
  * Available `icon` values:
- *   github, linkedin, x, facebook, instagram, youtube, telegram,
+ *   github, gitlab, linkedin, x, facebook, instagram, youtube, telegram,
  *   whatsapp, medium, devto, dribbble, mastodon, scholar, academic,
  *   donate, coffee, arxiv, researchgate, mail, globe, blog, rss, docs,
  *   resume, calendar, music, store, chat, star, home, link
@@ -259,6 +259,11 @@ window.LINKTREE_CONFIG = {
   /* Small round icon buttons under your name. Keep this list short.   */
   socials: [
     { label: "GitHub", url: "https://go.kiarashs.ir/github", icon: "github" },
+    // GitLab, ready to switch on: put your profile URL in and delete the
+    // slashes. It is off rather than live because there is nothing to point
+    // it at yet -- go.kiarashs.ir/gitlab resolves to Rebrandly's broken-link
+    // page, not a profile, the same as the facebook and whatsapp ones below.
+    /*{ label: "GitLab", url: "https://gitlab.com/YOUR-USERNAME", icon: "gitlab" },*/
     /*{ label: "LinkedIn", url: "https://go.kiarashs.ir/linkedin", icon: "linkedin" },*/
     /*{ label: "X", url: "https://go.kiarashs.ir/twitter", icon: "x" },
     { label: "YouTube", url: "https://go.kiarashs.ir/youtube", icon: "youtube" },*/
