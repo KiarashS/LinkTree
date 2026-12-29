@@ -1523,30 +1523,43 @@ what makes them read as panes rather than paint: `--glass-fill` for the rows
 and chips, `--pane` for the card, `--modal-bg` for the chooser, `--tip-bg`
 for tooltips.
 
-**In light, `--glass-fill` is a tint, not a white veil, and `--glass-edge`
-darkens rather than brightens.** Both exist because of the wallpaper under
-them, and both regressed silently when it changed. White at 0.22 over
-`brightness(1.04)` worked while the light wallpaper was a tone-mapped copy
-of the dark one and had tone to spare. Over the supplied artwork — gentle,
-and near-white — a white veil is invisible and the rows read as white cards
-with shadows:
+**In light the wallpaper is hardened, not the panes.** The supplied light
+artwork is gentle — its green runs 230..255 — and behind a pane that reads
+as almost nothing, so the rows looked like white cards with shadows. A
+tinted `--glass-fill` was tried first and taken out: colouring the panes
+makes them a visible *material*, which is a different thing from glass, and
+it cost the Wi-Fi panel's smallest lines 5.64:1 → 4.96:1. What makes a pane
+read as glass is the wallpaper coming **through** it, so the fix belongs on
+the wallpaper.
 
-| | white veil | tinted |
+`--wall-edge` is a **linear stretch anchored at white**, not a contrast
+boost, and the distinction is the whole thing. `contrast()` pivots on
+mid-grey; every value in this picture is above that pivot, so it gets pushed
+into the clip — `contrast(1.4)` alone renders the entire wallpaper
+`255,255,255`. Anchoring at the top widens the range downward, where there
+is room. `brightness(b)` then `contrast(c)` composes to
+`out = v·b·c + 0.5(1−c)`, so for a slope `k` that leaves white at white:
+
+```
+c = 2k − 1       b = k / (2k − 1)       k = 2.5  →  brightness(0.625) contrast(4)
+```
+
+| | flat | hardened |
 |---|---|---|
-| row fill against the wallpaper beside it, dE | 5.4 | **15.0** |
-| L\* still visible through a row | 1.8 | **3.3** |
+| local edge step, 99.9th percentile | 10 | **25** |
+| wallpaper's own L\* spread | 4.3 | **11.0** |
+| L\* still visible through a link row | 2.8 | **6.2** |
+| worst of the 50 contrast spots | 5.53:1 | 5.38:1 |
 
-The second row is the one that matters, and it comes from the brightness,
-not the hue: brightening a near-white backdrop pushes it to white and
-destroys the little structure there is. A tint alone would give a coloured
-slab. `scripts/checks.js` measures both, and rejects each failure on its own
-arm — the white veil at dE 5.4, and a tinted slab at 1.8 of L\*.
+Dark sets `--wall-edge: none` — its artwork is already contrasty and the
+same stretch would crush its shadows. Set it in **all three** theme blocks:
+miss the explicit `:root[data-theme="dark"]` one and a page *toggled* to
+dark inherits light's stretch, which the checks' four-route test catches.
 
-`--modal-bg` went 0.52 to 0.62 to pay for it. A dialog takes `--glass-edge`
-as its backdrop-filter but keeps its own fill, so it got the darkening
-without the tint that compensates on a row, and the Wi-Fi panel's two
-smallest lines fell from 5.64:1 to 4.96:1 — over AA, but most of the
-headroom gone. At 0.62 they read 5.84:1.
+`--wall-base` moves with it, `#f3f3f8` → `#e2e2ee`. Sample it from a real
+viewport rather than a full-bleed render: the stretch amplifies the
+difference between crops, so full-bleed reads `#f3f2f7` while a phone shows
+`#dfe1ee`, and the pre-decode tone would visibly step.
 
 How clear they can go is set by the text on them, and the binding element is
 not the obvious one. Make the rows clearer and the first thing to fail is the

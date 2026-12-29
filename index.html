@@ -61,7 +61,29 @@
   /* Golden Gate. The wallpaper's palette is deliberately independent of
      accentFrom/accentTo: the brand accent belongs to the name and the
      featured row, and tying the sky to it forces one to follow the other. */
-  --wall-base:     #f3f3f8;   /* this theme's wallpaper, averaged; see below */
+  --wall-base:     #e2e2ee;   /* this theme's wallpaper, averaged; see below */
+
+  /* Hardens the light wallpaper's own edges, so the glass has something to
+     show. The supplied light artwork is gentle — its green runs 230..255 —
+     and through a pane that reads as almost nothing.
+
+     This is a LINEAR STRETCH anchored at white, not a contrast boost.
+     contrast() pivots on mid-grey, so every value in this picture is above
+     the pivot and gets pushed INTO the clip: contrast(1.4) alone renders
+     the whole wallpaper 255,255,255, flattening it completely. Anchoring
+     at the top widens the range downward, where there is room.
+
+     brightness(b) then contrast(c) composes to out = v·b·c + 0.5(1−c), so
+     for a slope k that leaves white at white: c = 2k−1 and b = k/(2k−1).
+     Here k = 2.5, so edges step 2.5x harder — measured on the real page,
+     the 99.9th-percentile local step goes 10 to 25, the wallpaper's own L*
+     spread 4.3 to 11.0, and what survives through a link row 2.8 to 6.2.
+
+     It costs almost nothing: the worst of the 50 contrast spots moves 5.53
+     to 5.38, because the binding spot is inside the Wi-Fi panel rather
+     than on the wallpaper. Dark sets this to none — its artwork is already
+     contrasty, and the same stretch would crush its shadows. */
+  --wall-edge:     brightness(0.625) contrast(4);
   --wall-span:     #e8632a;   /* international orange, the bridge itself */
   --wall-haze:     #ffcf8f;   /* low sun through fog */
   --wall-sky:      #9fd3ec;   /* washed morning blue */
@@ -84,30 +106,13 @@
      wallpaper is smooth gradients and there is nothing for a blur to hide.
      Put a busy photograph behind it and that stops being true — add the blur
      back and re-run `node scripts/checks.js`. */
-  /* A TINT, not a white veil. These were white at 0.22 over brightness 1.04,
-     which worked while the light wallpaper was a tone-mapped copy of the
-     dark one and so had plenty of tone to show. The supplied light artwork
-     is near-white and gentle — measured, 3.7 of L* spread against the old
-     file's 8.5 — and a white veil over a near-white picture is invisible:
-     the rows stopped reading as glass and became white cards with shadows.
-
-     Two separate moves, and the second is the one that matters.
-
-     The fill carries a hue now, so the material is visible as a material
-     even where the artwork behind it is flat. Measured as dE between a
-     row's painted fill and the wallpaper just outside the card: 5.4 before,
-     15.0 here.
-
-     The brightness goes BELOW 1. Brightening a near-white backdrop pushes
-     it to white and destroys the little structure it has — that one change
-     nearly doubles what survives through a row, 1.8 of L* spread to 3.3.
-     It is the difference between a tinted slab and something you can see
-     through, which is the whole point of the glass.
-
-     Light only. Dark keeps its own values further down: its wallpaper is
-     dark and contrasty, and there brightness above 1 is doing useful work. */
-  --glass-fill:    rgba(188, 198, 238, 0.62);
-  --glass-edge:    saturate(225%) brightness(0.96);
+  /* White, and deliberately so. A tinted fill was tried and taken out:
+     it made the rows read as a material by colouring them, which is a
+     different thing from glass. What makes them read as glass is the
+     wallpaper showing THROUGH, and that is fixed on the wallpaper, in
+     --wall-edge below, rather than by painting the panes. */
+  --glass-fill:    rgba(255, 255, 255, 0.22);
+  --glass-edge:    saturate(185%) brightness(1.02);
   --lip-top:       rgba(255, 255, 255, 0.95);
   --lip-bottom:    rgba(255, 255, 255, 0.60);
   --lip-ring:      rgba(15, 18, 45, 0.10);
@@ -129,15 +134,7 @@
   --pane:       rgba(255, 255, 255, 0.26);
   --tip-bg:     rgba(255, 255, 255, 0.34);
   --note-bg:    rgba(247, 248, 253, 0.97);
-  /* Raised from 0.52, and it is the deeper glass above that it pays for.
-     A dialog takes --glass-edge as its backdrop-filter but keeps its OWN
-     fill, so when that filter's brightness went below 1 the dialogs got
-     the darkening without the tint that compensates for it on a row. The
-     panel's smallest text, the two lines that say how to scan, fell from
-     5.64:1 to 4.96:1 — still over AA, but most of the headroom gone. At
-     0.62 it reads 5.84:1, better than before the tint, and that is the
-     smallest step that clears the old value. */
-  --modal-bg:   rgba(242, 244, 251, 0.62);
+  --modal-bg:   rgba(240, 242, 250, 0.52);
 
   /* Liquid glass: a transparent, heavily saturated pane with a bright
      specular top edge, dimmer sides, and a soft inner glow. */
@@ -249,6 +246,7 @@
     --sheen:         rgba(255, 255, 255, 0.14);
     --blob-opacity:  0.34;
     --wall-base:     #252837;
+    --wall-edge:     none;
     --wall-span:     #c2491d;
     --wall-haze:     #b8742c;
     --wall-sky:      #1d4e6b;
@@ -301,6 +299,7 @@
   --sheen:         rgba(255, 255, 255, 0.14);
   --blob-opacity:  0.34;
   --wall-base:     #252837;
+  --wall-edge:     none;
   --wall-span:     #c2491d;
   --wall-haze:     #b8742c;
   --wall-sky:      #1d4e6b;
@@ -560,6 +559,8 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
   position: absolute;
   inset: 0;
   background-image: var(--wallpaper);
+  /* Light hardens its artwork here; dark sets this to none. */
+  filter: var(--wall-edge, none);
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
