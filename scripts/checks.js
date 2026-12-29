@@ -2375,6 +2375,74 @@ const contrast = (a, b) => {
       : bad(`the light wallpaper is flat beside the dark one: L* spread ${lt.toFixed(1)} vs ${dk.toFixed(1)}`);
   }
 
+  /* ---- The light glass has to read as a material ----
+     This regressed silently once already. The fill was WHITE at 0.22 over
+     brightness 1.04, which worked while the light wallpaper was a
+     tone-mapped copy of the dark one and had tone to spare. Swapping in
+     the supplied artwork — near-white and gentle — left a white veil over
+     a near-white picture, and the rows became white cards with shadows.
+     Every check still passed, because nothing was measuring this.
+
+     Two arms, for the same reason the motion check has two.
+
+     PRESENCE: dE between a row's painted fill and the wallpaper just
+     outside the card. Is there a material there at all? 15.0 as shipped,
+     5.4 for the white veil.
+
+     STRUCTURE: L* spread through the row. A tinted slab would pass
+     presence on its own; this asks whether you can still see through it.
+     3.3 as shipped, 1.8 with brightness back above 1 — brightening a
+     near-white backdrop pushes it to white and destroys what little
+     structure is there. Dark is not measured: its wallpaper is contrasty
+     and its glass is a dark fill, so neither number means the same thing. */
+  if (PNG) {
+    /* Its own copies: the texture check above keeps Lstar in its block. */
+    const Lstar = (Y) => Y > 0.008856 ? 116 * Math.pow(Y, 1 / 3) - 16 : 903.3 * Y;
+    const lab = ([r, g, b]) => {
+      const X = (0.4124 * chan(r) + 0.3576 * chan(g) + 0.1805 * chan(b)) / 0.95047;
+      const Y =  0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
+      const Z = (0.0193 * chan(r) + 0.1192 * chan(g) + 0.9505 * chan(b)) / 1.08883;
+      const k = (t) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+      return [116 * k(Y) - 16, 500 * (k(X) - k(Y)), 200 * (k(Y) - k(Z))];
+    };
+    const dE76 = (a2, b2) => Math.hypot(a2[0] - b2[0], a2[1] - b2[1], a2[2] - b2[2]);
+    const pg = await browser.newPage({ viewport: { width: 900, height: 1400 }, colorScheme: 'light' });
+    await pg.goto(PAGE);
+    await pg.waitForTimeout(2400);
+    await hideSnow(pg);
+    await pg.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+    const geo = await pg.evaluate(() => {
+      const r = document.querySelectorAll('.link')[1].getBoundingClientRect();
+      const c = document.querySelector('#card').getBoundingClientRect();
+      return { row: { x: Math.round(r.left) + 6, y: Math.round(r.top) + 6,
+                      width: Math.round(r.width) - 12, height: Math.round(r.height) - 12 },
+               out: { x: Math.max(2, Math.round(c.left) - 10), y: Math.round(r.top) + 6,
+                      width: 8, height: Math.round(r.height) - 12 } };
+    });
+    /* The row's own contents would otherwise be measured as "structure". */
+    await pg.addStyleTag({ content: '.link * { visibility: hidden !important; }' });
+    await pg.waitForTimeout(200);
+    const patch = async (clip) => {
+      const png = PNG.sync.read(await pg.screenshot({ clip }));
+      let r = 0, g = 0, b2 = 0, n = 0; const Ls = [];
+      for (let i = 0; i < png.data.length; i += 4) {
+        r += png.data[i]; g += png.data[i + 1]; b2 += png.data[i + 2]; n++;
+        Ls.push(Lstar(lum([png.data[i], png.data[i + 1], png.data[i + 2]])));
+      }
+      Ls.sort((x, z) => x - z);
+      return { mean: [r / n, g / n, b2 / n],
+               spread: Ls[Math.floor(n * 0.95)] - Ls[Math.floor(n * 0.05)] };
+    };
+    const inside = await patch(geo.row), outside = await patch(geo.out);
+    const presence = dE76(lab(inside.mean), lab(outside.mean));
+    presence > 9 && inside.spread > 2.4
+      ? ok(`the light glass reads as a material (dE ${presence.toFixed(1)} from the wallpaper, ` +
+           `${inside.spread.toFixed(1)} of L* still showing through)`)
+      : bad(`the light rows barely differ from the wallpaper behind them: dE ${presence.toFixed(1)} ` +
+            `(want over 9) with ${inside.spread.toFixed(1)} of L* through them (want over 2.4)`);
+    await pg.close();
+  }
+
   /* The two jumps a reader reported, each guarded by the thing that fixes
      it rather than by its symptom. */
   {

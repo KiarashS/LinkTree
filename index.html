@@ -84,8 +84,30 @@
      wallpaper is smooth gradients and there is nothing for a blur to hide.
      Put a busy photograph behind it and that stops being true — add the blur
      back and re-run `node scripts/checks.js`. */
-  --glass-fill:    rgba(255, 255, 255, 0.22);
-  --glass-edge:    saturate(185%) brightness(1.04);
+  /* A TINT, not a white veil. These were white at 0.22 over brightness 1.04,
+     which worked while the light wallpaper was a tone-mapped copy of the
+     dark one and so had plenty of tone to show. The supplied light artwork
+     is near-white and gentle — measured, 3.7 of L* spread against the old
+     file's 8.5 — and a white veil over a near-white picture is invisible:
+     the rows stopped reading as glass and became white cards with shadows.
+
+     Two separate moves, and the second is the one that matters.
+
+     The fill carries a hue now, so the material is visible as a material
+     even where the artwork behind it is flat. Measured as dE between a
+     row's painted fill and the wallpaper just outside the card: 5.4 before,
+     15.0 here.
+
+     The brightness goes BELOW 1. Brightening a near-white backdrop pushes
+     it to white and destroys the little structure it has — that one change
+     nearly doubles what survives through a row, 1.8 of L* spread to 3.3.
+     It is the difference between a tinted slab and something you can see
+     through, which is the whole point of the glass.
+
+     Light only. Dark keeps its own values further down: its wallpaper is
+     dark and contrasty, and there brightness above 1 is doing useful work. */
+  --glass-fill:    rgba(188, 198, 238, 0.62);
+  --glass-edge:    saturate(225%) brightness(0.96);
   --lip-top:       rgba(255, 255, 255, 0.95);
   --lip-bottom:    rgba(255, 255, 255, 0.60);
   --lip-ring:      rgba(15, 18, 45, 0.10);
@@ -107,7 +129,15 @@
   --pane:       rgba(255, 255, 255, 0.26);
   --tip-bg:     rgba(255, 255, 255, 0.34);
   --note-bg:    rgba(247, 248, 253, 0.97);
-  --modal-bg:   rgba(240, 242, 250, 0.52);
+  /* Raised from 0.52, and it is the deeper glass above that it pays for.
+     A dialog takes --glass-edge as its backdrop-filter but keeps its OWN
+     fill, so when that filter's brightness went below 1 the dialogs got
+     the darkening without the tint that compensates for it on a row. The
+     panel's smallest text, the two lines that say how to scan, fell from
+     5.64:1 to 4.96:1 — still over AA, but most of the headroom gone. At
+     0.62 it reads 5.84:1, better than before the tint, and that is the
+     smallest step that clears the old value. */
+  --modal-bg:   rgba(242, 244, 251, 0.62);
 
   /* Liquid glass: a transparent, heavily saturated pane with a bright
      specular top edge, dimmer sides, and a soft inner glow. */

@@ -1523,6 +1523,31 @@ what makes them read as panes rather than paint: `--glass-fill` for the rows
 and chips, `--pane` for the card, `--modal-bg` for the chooser, `--tip-bg`
 for tooltips.
 
+**In light, `--glass-fill` is a tint, not a white veil, and `--glass-edge`
+darkens rather than brightens.** Both exist because of the wallpaper under
+them, and both regressed silently when it changed. White at 0.22 over
+`brightness(1.04)` worked while the light wallpaper was a tone-mapped copy
+of the dark one and had tone to spare. Over the supplied artwork — gentle,
+and near-white — a white veil is invisible and the rows read as white cards
+with shadows:
+
+| | white veil | tinted |
+|---|---|---|
+| row fill against the wallpaper beside it, dE | 5.4 | **15.0** |
+| L\* still visible through a row | 1.8 | **3.3** |
+
+The second row is the one that matters, and it comes from the brightness,
+not the hue: brightening a near-white backdrop pushes it to white and
+destroys the little structure there is. A tint alone would give a coloured
+slab. `scripts/checks.js` measures both, and rejects each failure on its own
+arm — the white veil at dE 5.4, and a tinted slab at 1.8 of L\*.
+
+`--modal-bg` went 0.52 to 0.62 to pay for it. A dialog takes `--glass-edge`
+as its backdrop-filter but keeps its own fill, so it got the darkening
+without the tint that compensates on a row, and the Wi-Fi panel's two
+smallest lines fell from 5.64:1 to 4.96:1 — over AA, but most of the
+headroom gone. At 0.62 they read 5.84:1.
+
 How clear they can go is set by the text on them, and the binding element is
 not the obvious one. Make the rows clearer and the first thing to fail is the
 **chooser's subtitle**, because it sits on `--modal-bg` and uses
