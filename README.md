@@ -292,6 +292,71 @@ chosen *for* caps, which have no descenders and need the extra
 letter-spacing to breathe; lowercase at those values looks undersized and
 loosely set. It is 13px at `.005em` now.
 
+**The landing sweep.** A wave of light starts where the butterfly touches
+down and runs out through the letters of the name, once, over 1150ms.
+
+**It lights the ink, not the air behind it**, and that is the whole design.
+A bloom *behind* the glyphs was built first, and it only worked in one
+theme. A glow is emission, and emission reads only against something darker
+than itself — so on the near-white light card the same bloom was a milky
+stain rather than light. Painting the letters works in both: in dark the ink
+lifts toward white and reads as emission, in light it deepens and saturates
+and reads as ink catching the light. It also cannot move the contrast of the
+surface the text sits on, because it never touches that surface. Measured as
+mean channel change over the name's own ink pixels:
+
+| | light | dark |
+|---|---|---|
+| the wave at its strongest | **24.1** | **15.4** |
+| painted with the text's own colour | 1.6 | 6.0 |
+
+Dark is the weaker of the two, and necessarily: near-white ink has less room
+to lift than near-black ink has to deepen.
+
+**The overlay is a real `<span aria-hidden="true">`**, not a `::after` of
+`attr(content)` and not the name split per character. Chrome exposes
+pseudo-element content to the accessibility tree, so `::after` would have the
+name announced twice; 21 one-letter spans make some screen readers spell it
+out. A single aria-hidden element over an untouched text node avoids both.
+
+**Land, then light, then speak.** The note used to start growing in the same
+frame as the landing, so the wave and the note's slide ran on top of each
+other on the same 150px of screen. The note now waits 480ms, by which point
+the wave is most of the way across, and the two read as one thing causing
+the next.
+
+That sequencing took two goes. The first version just asked whether the
+wave had started: wait if so, open at once if not. It silently did nothing,
+because `placeNote` resizes the card, the `ResizeObserver` sees that and
+calls `rest()` again in the *same frame*, and the second call takes the
+"open at once" branch. Measured 0ms apart — exactly the overlap it exists to
+prevent. `introPending` closes it.
+
+Three traps worth knowing, all of them in the tests rather than the page:
+
+- **A `MutationObserver` cannot time this.** Timing the wave and the note
+  from outside read 483ms on an idle machine and 31ms on a loaded one with
+  nothing changed between: observer callbacks are batched, so under load
+  both attributes land in one callback and get the same timestamp. The check
+  reads the wave's own `currentTime` at the moment the note opens instead.
+- **A reflow has to be one that actually moves the letter.** 390→430 keeps
+  the name on one line and the recomputed origin comes out the same number
+  either way: 0.00px moved with the guard and 0.00px without it, so the
+  first version of that check only "failed" on floating-point noise in the
+  ninth decimal. 390→320 wraps the name to two lines, and the origin moves
+  80.05px without the guard.
+- **The wave contaminates anything that diffs the name.** The butterfly's
+  coverage check pauses every animation and then steps the butterfly through
+  five poses — but it runs *before* the landing, so the wave does not exist
+  yet to be paused, and it then runs across the five captures. Its colour
+  change was counted as butterfly: 9.36% covered against a bar of 3.5, with
+  nothing wrong with the perch. That check hides `.name__sweep` now.
+
+Engines without `@property` cannot interpolate the ring's radius — it would
+snap to full reach in one frame, which is a flash rather than a sweep — so
+they get no sweep at all and the name simply arrives. `prefers-reduced-motion`
+does the same.
+
 **The tap ripple.** Three rings spread from the point a reader touches,
 0.9s each on `cubic-bezier(.2, .6, .35, 1)`, starting at 0, 340 and 820ms
 and fading from 0.60, 0.40 and 0.25 — blog.kiarashs.ir's own timings, sizes

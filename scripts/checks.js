@@ -335,6 +335,172 @@ const contrast = (a, b) => {
     await page.waitForTimeout(2600);
   }
 
+  /* ---- The landing sweep ----
+     A wave of light that starts where the butterfly touches down and runs
+     out through the letters. Four things can go wrong, and the first two
+     are invisible from the code.
+
+     It can light nothing. The wave paints the INK, so it is measured on
+     glyph pixels only, against the same name with the wave held at zero.
+     A bloom behind the letters was built first and died here: it read in
+     dark and was a milky stain in light, because emission needs something
+     darker than itself to read against, and the light card is near-white.
+     So both themes are measured, and light is the one that used to fail.
+
+     The name can be announced twice. The overlay is the whole name over
+     again; aria-hidden is the only thing stopping a screen reader reading
+     it a second time, and nothing on screen would ever show that it had
+     stopped working.
+
+     It can replay. `rest()` runs on every reflow that moves the letter, so
+     without the once-per-reading guard, turning a phone sets the name
+     flashing.
+
+     And it can race the note, which starts growing on the same landing. */
+  if (PNG) {
+    for (const scheme of ['light', 'dark']) {
+      const pg = await browser.newPage({ viewport: { width: 390, height: 844 },
+                                         deviceScaleFactor: 2, colorScheme: scheme });
+      await pg.goto(PAGE);
+      await pg.waitForFunction(() => {
+        const b = document.querySelector('.butterfly');
+        return b && b.dataset.state === 'resting';
+      }, { timeout: 25000 });
+      const box = await pg.evaluate(() => {
+        const r = document.querySelector('.name').getBoundingClientRect();
+        return { x: 0, y: Math.round(r.top) - 6, width: 390, height: Math.round(r.height) + 12 };
+      });
+      /* Hold everything but the wave, so two frames differ only by it. */
+      await pg.evaluate(() => document.getAnimations()
+        .forEach((a) => { if (a.animationName !== 'name-ink') a.pause(); }));
+      const at = async (ms) => {
+        await pg.evaluate((t) => {
+          const a = document.getAnimations().find((x) => x.animationName === 'name-ink');
+          if (a) { a.pause(); a.currentTime = t; }
+        }, ms);
+        await pg.waitForTimeout(120);
+        return PNG.sync.read(await pg.screenshot({ clip: box }));
+      };
+      const base = await at(0);
+      const isInk = (px, i) => {
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]);
+        const mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        return scheme === 'light' ? mx < 140 : mn > 150;
+      };
+      let ink = 0;
+      for (let i = 0; i < base.data.length; i += 4) if (isInk(base.data, i)) ink++;
+      let best = 0;
+      for (const t of [180, 420, 700]) {
+        const f = await at(t);
+        let sum = 0, n = 0;
+        for (let i = 0; i < base.data.length; i += 4) {
+          if (!isInk(base.data, i)) continue;
+          sum += (Math.abs(base.data[i] - f.data[i]) +
+                  Math.abs(base.data[i + 1] - f.data[i + 1]) +
+                  Math.abs(base.data[i + 2] - f.data[i + 2])) / 3;
+          n++;
+        }
+        if (n && sum / n > best) best = sum / n;
+      }
+      /* Shipped: 23.5 in light, 15.4 in dark. The bar sits under dark,
+         which is the weaker of the two because near-white ink has less
+         room to lift than near-black ink has to deepen. Painting with the
+         text's own colour reads 0.1. */
+      ink > 2000 && best > 8
+        ? ok(`the landing sweep lights the name in ${scheme} (${best.toFixed(1)} mean change over ${ink} ink pixels)`)
+        : bad(`the landing sweep barely touches the ${scheme} name: ${best.toFixed(1)} mean change over ${ink} ink pixels (want over 8)`);
+      await pg.close();
+    }
+
+    /* Announced once, and the wave neither replays nor races the note. */
+    const pg = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    /* Read the WAVE'S OWN CLOCK at the moment the note appears, rather than
+       timing the two events from outside. The first version put a
+       MutationObserver on both attributes and subtracted the timestamps,
+       and it read 483ms on an idle machine and 31ms on a loaded one with
+       nothing changed in between: observer callbacks are batched, so under
+       load both attributes land in one callback and both get stamped with
+       the same performance.now(). The animation's currentTime cannot be
+       batched -- it is the wave's own progress -- so this says how far the
+       wave had actually got, which is the thing being asserted. */
+    await pg.addInitScript(() => {
+      window.__waveAt = null;
+      addEventListener('DOMContentLoaded', () => {
+        const tick = () => {
+          const n = document.querySelector('.butterfly-note');
+          if (n && n.hasAttribute('data-intro')) {
+            const a = document.getAnimations().find((x) => x.animationName === 'name-ink');
+            window.__waveAt = a ? Math.round(a.currentTime || 0) : -1;
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    });
+    await pg.goto(PAGE);
+    await pg.waitForFunction(() => {
+      const b = document.querySelector('.butterfly');
+      return b && b.dataset.state === 'resting';
+    }, { timeout: 25000 });
+
+    const spoken = await pg.evaluate(() => {
+      const walk = (el) => {
+        if (el.nodeType === 3) return el.textContent;
+        if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return '';
+        return [...el.childNodes].map(walk).join('');
+      };
+      const h = document.querySelector('.name');
+      return { announced: walk(h).trim().replace(/\s+/g, ' '),
+               full: (window.LINKTREE_CONFIG.profile || {}).name || '' };
+    });
+    spoken.announced === spoken.full
+      ? ok(`the name is announced once ("${spoken.announced}")`)
+      : bad(`the name is announced as "${spoken.announced}" — the sweep overlay is reaching the accessibility tree`);
+
+    /* Reflow it WHILE the wave is crossing, which is the case the guard is
+       actually for. Re-adding an attribute that is already there does not
+       restart a CSS animation, so the replay this check first looked for
+       could not happen anyway -- it passed with the guard deleted, which
+       made it worthless. What the guard really stops is `sweep()` running
+       again and moving the origin out from under a wave in flight: turn
+       the phone mid-sweep and the band jumps to the butterfly's new place
+       and carries on from there. So both are asserted, and the origin is
+       the one with teeth. */
+    const originBefore = await pg.evaluate(() =>
+      document.querySelector('.name__sweep').style.getPropertyValue('--sweep-x'));
+    /* 320, not 430. At 430 the name keeps its single line and the
+       recomputed origin comes out the same number either way -- measured
+       0.00px moved with the guard and 0.00px without it, so the first
+       version of this check only "failed" on floating-point noise in the
+       ninth decimal. At 320 the name wraps to two lines and the letter
+       really moves: 0.00px with the guard, 80.05px without. */
+    await pg.setViewportSize({ width: 320, height: 900 });
+    await pg.waitForTimeout(300);
+    const originAfter = await pg.evaluate(() =>
+      document.querySelector('.name__sweep').style.getPropertyValue('--sweep-x'));
+    await pg.waitForTimeout(1500);
+    const again = await pg.evaluate(() => document.getAnimations()
+      .filter((a) => a.animationName === 'name-ink')
+      .map((a) => Math.round(a.currentTime || 0)));
+    const moved = Math.abs(parseFloat(originAfter) - parseFloat(originBefore));
+    again.length === 1 && again[0] > 1000 && moved < 1
+      ? ok(`the sweep plays once and a reflow mid-wave neither restarts it nor moves it (origin held at ${parseFloat(originBefore).toFixed(1)}px)`)
+      : bad(`a reflow disturbed the sweep: ${again.length} animation(s) at ${JSON.stringify(again)}ms, ` +
+            `origin moved ${moved.toFixed(2)}px`);
+
+    /* Land, then light, then speak. Shipped: the wave is ~480ms along, of
+       1150, by the time the note starts growing. Under 200 the two are
+       running together on the same 150px of screen, which is what the
+       sequencing exists to stop. */
+    const waveAt = await pg.evaluate(() => window.__waveAt);
+    waveAt != null && waveAt > 200
+      ? ok(`the note follows the sweep rather than racing it (the wave was ${waveAt}ms along)`)
+      : bad(`the note and the sweep start together: the wave was ` +
+            `${waveAt == null ? 'never seen' : waveAt + 'ms'} along when the note opened`);
+    await pg.close();
+  }
+
   /* The butterfly flies in once and perches on the ascender of the name's
      last letter. Two things can go wrong and neither shows up as an error:
      the flight can never finish, leaving it stuck mid-air or invisible, and
@@ -397,6 +563,14 @@ const contrast = (a, b) => {
          Pausing every animation first fixes both: the gradient holds still
          while the butterfly's own animations are stepped by hand. */
       await dark.evaluate(() => document.getAnimations().forEach((a) => a.pause()));
+      /* Take the landing sweep off the name first. Pausing is not enough:
+         this runs before the butterfly has landed, so the wave's animation
+         does not exist yet to be paused, and it then starts and runs ACROSS
+         the five captures below. What it changes is the colour of the very
+         ink this check measures, so the wave's own progress between one
+         frame and the next was counted as butterfly — 9.36% covered, on a
+         bar of 3.5, with nothing wrong with the perch at all. */
+      await dark.addStyleTag({ content: '.name__sweep { display: none !important; }' });
       const frames = [];
       for (let k = 0; k < 5; k++) {
         await dark.evaluate((frac) => {
@@ -473,7 +647,15 @@ const contrast = (a, b) => {
         if (await target.$eval('.butterfly', (b) => b.dataset.state === 'resting')) break;
         await target.waitForTimeout(100);
       }
-      await target.waitForTimeout(400);
+      /* Wait for the note, not for a guess at when it arrives. This was a
+         flat 400ms, which worked only because the intro used to open in the
+         same frame as the landing. It waits for the sweep now, and 480 is
+         past 400 -- so this walked straight past an intro that had not
+         opened yet, left it up, and the two checks below then measured the
+         intro instead of the popover. A fixed sleep standing in for a
+         condition fails silently the moment the condition moves. */
+      await target.waitForSelector('.butterfly-note[data-intro]', { timeout: 4000 })
+        .catch(() => {});                 // no intro in this config: nothing to dismiss
       if (await target.$eval('.butterfly-note', (n) => n.hasAttribute('data-intro'))) {
         await target.click('.butterfly-note__close');
         await target.waitForTimeout(800);

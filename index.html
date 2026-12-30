@@ -156,6 +156,20 @@
      color-mix so a custom accent in config.js still flows through. */
   --accent-ink-from: color-mix(in srgb, var(--accent-from) 82%, #0a0a20);
   --accent-ink-to:   color-mix(in srgb, var(--accent-to) 50%, #052b38);
+
+  /* The wave's ink, per theme, and they are not the same idea.
+
+     In LIGHT the letters are near-black, so a brighter wave would thin
+     them: this one keeps their weight and drives them deep and saturated
+     instead, which is what "catching the light" looks like on a pale page.
+     In DARK the letters are near-white and the wave lifts them toward
+     white with the accent in it, which is emission.
+
+     --sweep-reach is set from the name's own width at run time; the value
+     here is only what it falls back to. */
+  --sweep-ink:   color-mix(in srgb, var(--accent-from) 76%, #06061c);
+  --sweep-ms:    1150ms;
+  --sweep-reach: 320px;
   /* The tap ripple's ink. The butterfly's own gold is right on the dark
      theme and nearly invisible on this one: a 1.5px line of #fbbf24 on a
      pale lavender backdrop has almost no contrast. A deeper amber keeps it
@@ -280,6 +294,7 @@
     --hover-glow:    rgba(255, 255, 255, 0.10);
     --accent-ink-from: var(--accent-from);
     --accent-ink-to:   var(--accent-to);
+    --sweep-ink:   color-mix(in srgb, var(--accent-to) 52%, #ffffff);
   }
 }
 :root[data-theme="dark"] {
@@ -333,6 +348,7 @@
   --hover-glow:    rgba(255, 255, 255, 0.10);
   --accent-ink-from: var(--accent-from);
   --accent-ink-to:   var(--accent-to);
+  --sweep-ink:   color-mix(in srgb, var(--accent-to) 52%, #ffffff);
 }
 
 /* ==================================================================
@@ -860,6 +876,62 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 @keyframes name-sweep {
   0%, 100% { background-position: 100% 0; }
   50%      { background-position: 0 0; }
+}
+
+/* ---- the landing sweep ----
+   A wave of light that starts where the butterfly touches down and runs
+   out through the letters, once, then is gone.
+
+   It lights the INK, not the air behind it. A bloom behind the glyphs was
+   built first and only worked in dark: a glow is emission, and emission
+   reads only against something darker than itself, so on the near-white
+   light card the same bloom was a milky stain. Painting the letters
+   instead works in both -- in dark the ink lifts toward white and reads as
+   emission, in light it deepens and saturates and reads as ink catching
+   the light -- and it cannot move the contrast of the surface the text
+   sits on, because it never touches it.
+
+   The overlay is a real span rather than a ::after of attr(content):
+   Chrome exposes pseudo-element content to the accessibility tree, so the
+   name would be announced twice. aria-hidden on an element is reliable,
+   and the name itself stays one intact text node. It is also NOT split
+   per character, which was the other way to do this -- 21 spans of one
+   letter each make some screen readers spell the name out. */
+@property --sweep-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.name { position: relative; }
+.name__sweep {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Inherits the name's font and alignment, so it lands glyph-on-glyph.
+     Anything that changes metrics here puts it out of register. */
+  color: transparent;
+  -webkit-background-clip: text;
+          background-clip: text;
+  background-repeat: no-repeat;
+  /* A ring, not a disc: the bright part is a band at --sweep-r, so what
+     travels through the letters is a wave rather than a swelling blob. */
+  background-image: radial-gradient(circle at var(--sweep-x, 50%) 54%,
+    transparent calc(var(--sweep-r) - 54px),
+    var(--sweep-ink) var(--sweep-r),
+    transparent calc(var(--sweep-r) + 54px));
+  opacity: 0;
+}
+.name__sweep[data-run] { animation: name-ink var(--sweep-ms) linear forwards; }
+@keyframes name-ink {
+  0%   { opacity: 0;   --sweep-r: 0px; }
+  12%  { opacity: 1;   }
+  82%  { opacity: 1;   }
+  100% { opacity: 0;   --sweep-r: var(--sweep-reach); }
+}
+/* Without @property the length cannot interpolate: the ring would snap to
+   full reach in one frame, which is a flash, not a sweep. Those engines
+   get no sweep at all -- the name simply arrives, as it did before. */
+@supports not (background: radial-gradient(circle, transparent calc(var(--sweep-r) - 1px), red var(--sweep-r), transparent calc(var(--sweep-r) + 1px))) {
+  .name__sweep { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .name__sweep { display: none; }
 }
 
 /* ==================================================================
@@ -3200,6 +3272,13 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         esc(fullName.slice(at + highlight.length));
     }
 
+    /* The landing sweep's overlay: the same words again, laid exactly over
+       the real ones and painted with a travelling band. aria-hidden, so the
+       name is announced once; absolutely positioned, so it costs no layout.
+       It carries the WHOLE name, highlighted part included -- the wave
+       crosses the accent gradient and the plain text alike. */
+    nameHtml += '<span class="name__sweep" aria-hidden="true">' + esc(fullName) + '</span>';
+
     /* A string stays static; a list gets typed out. Either way the full
        text is available to screen readers as plain, non-animated copy. */
     var typing  = CFG.typing || {};
@@ -3953,7 +4032,59 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
         bug.style.transform = transform({ x: at.x, y: at.y, rotate: REST_TILT }, perch());
         bug.dataset.state = 'resting';
         resting = true;
-        if (popover) { bug.tabIndex = 0; if (!introOpen) placeNote(at); showIntro(); }
+        var swept = sweep();
+        if (popover) {
+          bug.tabIndex = 0;
+          if (!introOpen) placeNote(at);
+          /* Land, then light, then speak. The note used to start growing in
+             this same frame, so the sweep and the note's slide ran on top
+             of each other on the same 150px of screen. Letting the wave get
+             most of the way across first reads as one thing causing the
+             next.
+
+             `introPending` is not belt-and-braces, for the same reason
+             `introDone` above is not. The first version just read `swept`:
+             wait when the wave started, open at once when it did not. It
+             silently did nothing. `placeNote` below resizes the card, the
+             ResizeObserver at the foot of this file sees that and calls
+             `rest()` again in the SAME frame, `sweep()` returns false the
+             second time round because it has already run -- and that
+             second call took the "open at once" branch. The two were
+             measured 0ms apart: exactly the overlap this exists to stop. */
+          if (swept) {
+            introPending = true;
+            setTimeout(function () { introPending = false; showIntro(); }, 480);
+          } else if (!introPending) {
+            showIntro();
+          }
+        }
+      }
+
+      /* ---- the landing sweep ----
+         Fires once per reading, on the first touchdown. `rest()` runs again
+         on every reflow that moves the letter -- see the ResizeObserver
+         below -- and a wave of light that replays each time the phone is
+         turned would be a tic, not an arrival. Returns whether it started,
+         so the caller knows whether there is anything to wait for. */
+      var sweptOnce = false;
+      function sweep() {
+        if (sweptOnce) return false;
+        var ink = name.querySelector('.name__sweep');
+        if (!ink || !name.animate) return false;
+        var n = name.getBoundingClientRect();
+        var b = bug.getBoundingClientRect();
+        if (!n.width) return false;
+        sweptOnce = true;
+        /* From the letter the butterfly is standing on, and far enough to
+           clear the far end of the name from there -- so the wave always
+           finishes crossing, whether the name is one line or two and
+           whichever end it starts from. */
+        var from = b.left + b.width / 2 - n.left;
+        ink.style.setProperty('--sweep-x', from + 'px');
+        ink.style.setProperty('--sweep-reach',
+          (Math.max(from, n.width - from) + n.height + 70) + 'px');
+        ink.dataset.run = '';
+        return true;
       }
 
       function land() {
@@ -3991,6 +4122,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
          nothing is remembered, so a reload brings it back. */
       var introOpen = false;   // it is on screen right now
       var introDone = false;   // it has had its turn this reading
+      var introPending = false;  // waiting for the landing sweep to cross
 
       /* `introDone` is not belt-and-braces. Closing the intro collapses it
          out of the flow, which resizes the card, which is what the observer
