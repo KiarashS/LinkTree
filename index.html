@@ -5265,6 +5265,68 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
       });
     }
   })();
+
+  /* ---------------- Keeping config.js fresh ----------------
+     The page and its config are cached for very different lengths of time.
+     Measured on the live site, where Cloudflare sits in front of Pages:
+
+         index.html   max-age=600     10 minutes
+         config.js    max-age=14400   4 hours
+
+     So the config is held twenty-four times longer than the page that loads
+     it. Edit config.js, reload, and the browser reuses what it already has
+     without asking the server -- for up to four hours. Reproduced against a
+     server sending exactly those two headers: the edit was invisible on the
+     next load, and the request never left the machine.
+
+     This asks the server, once, after the page has painted.
+
+     It reads what the browser ALREADY HAS first, then what the server has
+     now, and compares the two texts. Reading the cached copy costs nothing:
+     the <script> tag above has just put config.js in the HTTP cache, so
+     'force-cache' is served from there without touching the network. Only
+     the second fetch goes out, and it goes out after load, so nothing a
+     reader sees waits for it.
+
+     Comparing TEXT, not the parsed object, is deliberate: the alternative
+     is to eval the fetched file to compare it against window.LINKTREE_CONFIG,
+     and this page should keep working under a Content-Security-Policy that
+     forbids eval. There is no CSP on it today; that is not a reason to need
+     one gone tomorrow.
+
+     The order of the two fetches matters. 'reload' writes what it gets into
+     the cache, so asking for the cached copy afterwards would hand back the
+     new file and the two would always match. The cached read has to finish
+     first, which is why these are chained rather than run together.
+
+     On a difference it reloads the page rather than re-rendering in place:
+     'reload' has already put the new file in the cache, so the next load
+     picks it up, and a re-render would have to unpick the wallpaper
+     attributes, the structured data and every animation that has already
+     run. It reloads at most once, and only if it can record that it did --
+     without somewhere to write that down there is no way to stop a loop, so
+     it leaves the page alone instead of starting one. */
+  (function freshConfig() {
+    if (!window.fetch || !/^https?:$/.test(location.protocol)) return;
+    var KEY = 'linktree-config-checked';
+    var last = 0;
+    try { last = +(sessionStorage.getItem(KEY) || 0); } catch (e) { /* no storage */ }
+    /* A loop would come back within a second or so; a reader who comes back
+       a minute later should still get the check. */
+    if (Date.now() - last < 15000) return;
+
+    var text = function (r) { return r.ok ? r.text() : Promise.reject(r.status); };
+    addEventListener('load', function () {
+      fetch('config.js', { cache: 'force-cache' }).then(text).then(function (had) {
+        return fetch('config.js', { cache: 'reload' }).then(text).then(function (now) {
+          if (!now || had === now) return;
+          try { sessionStorage.setItem(KEY, String(Date.now())); }
+          catch (e) { return; }           // cannot guard a loop, so do not start one
+          location.reload();
+        });
+      }).catch(function () { /* offline, blocked, mid-deploy: leave the page be */ });
+    });
+  })();
   </script>
 </body>
 </html>

@@ -1736,6 +1736,57 @@ visitors.
 It's plain static HTML, so Netlify, Vercel, Cloudflare Pages or any web host
 works exactly the same way — no build command, publish the repository root.
 
+### Seeing your edits (caching)
+
+The page and its config are cached for very different lengths of time.
+Measured on the live site, where Cloudflare sits in front of GitHub Pages:
+
+```
+index.html   max-age=600     10 minutes
+config.js    max-age=14400   4 hours
+```
+
+`config.js` is held **twenty-four times longer than the page that loads it**.
+So you edit it, reload, and nothing changes — the browser reuses what it has
+without asking the server, for up to four hours. Reproduced against a server
+sending exactly those two headers: the edit was invisible on the next load,
+and the request never left the machine.
+
+`index.html` carries a small `freshConfig` block that fixes this. After the
+page has painted it reads the copy the browser already has, asks the server
+for the current one, and reloads if the two differ.
+
+Three details are load-bearing:
+
+- **The cached read is free.** The `<script>` tag has just put `config.js`
+  in the HTTP cache, so `cache: 'force-cache'` is served from there without
+  touching the network. Only the second request goes out, and it goes out
+  after `load`, so nothing a reader sees waits for it. Measured cost: one
+  6.8 KB request, after paint.
+- **The order of the two fetches matters.** `cache: 'reload'` writes what it
+  gets into the cache, so asking for the cached copy *afterwards* hands back
+  the new file and the two always match. The cached read has to finish
+  first, which is why they are chained rather than run together.
+- **It compares text, not the parsed object.** The alternative is to `eval`
+  the fetched file to compare it against `window.LINKTREE_CONFIG`. There is
+  no Content-Security-Policy on this page today, and that is not a reason to
+  need one gone tomorrow.
+
+It reloads at most once, and only if it can record in `sessionStorage` that
+it did — without somewhere to write that down there is no way to stop a
+loop, so it leaves the page alone instead of starting one.
+
+Two things it deliberately does not do. It does not re-render in place: the
+reload is simpler and cannot leave the wallpaper attributes, the structured
+data or a half-played animation describing the old config. And it does not
+run over `file://`, where there is no cache to be stale.
+
+If you would rather fix this at the edge instead, a Cloudflare cache rule
+setting **Browser Cache TTL** for `config.js` to *Respect Existing Headers*
+brings it back in line with the page's own 10 minutes. That is a setting in
+your Cloudflare dashboard rather than anything in this repository, and the
+block above works whether or not you change it.
+
 ## Notes
 
 - The social preview image and `<title>` live in the `<head>` of `index.html`;

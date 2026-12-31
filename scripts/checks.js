@@ -3744,6 +3744,88 @@ const contrast = (a, b) => {
     await pg.close();
   }
 
+  /* ---- An edited config.js reaches the reader ----
+     Everything else in this file runs over file://, where there is no
+     cache and no edge in front of it, so none of it can see this. The live
+     site is served through Cloudflare, which caches the page for 10 minutes
+     and config.js for FOUR HOURS -- twenty-four times longer than the page
+     that loads it. Edit the config, reload, and the browser reuses what it
+     has without asking the server.
+
+     So this check stands up a server that sends exactly those two headers,
+     keeps ONE browser context across the edit so its HTTP cache survives
+     the way a reader's does, and asks the only question that matters: after
+     an edit, does the next visit show it?
+
+     The served config is held in a variable rather than written to disk, so
+     the repository's own config.js is never touched by the test. */
+  {
+    const http = require('http');
+    const real = fs.readFileSync(path.resolve(__dirname, '..', 'config.js'), 'utf8');
+    let served = real;
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml',
+                    '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+                    '.ico': 'image/x-icon', '.json': 'application/json' };
+    const root = path.resolve(__dirname, '..');
+    const server = http.createServer((req, res) => {
+      const name = decodeURIComponent(req.url.split('?')[0]);
+      const rel = name === '/' ? 'index.html' : name.replace(/^\//, '');
+      const ext = path.extname(rel);
+      const head = (type, age) => ({ 'content-type': type, 'cache-control': 'max-age=' + age });
+      if (rel === 'config.js') { res.writeHead(200, head('text/javascript', 14400)); res.end(served); return; }
+      const file = path.resolve(root, rel);
+      if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+        res.writeHead(404); res.end(); return;
+      }
+      res.writeHead(200, head(types[ext] || 'application/octet-stream', ext === '.html' ? 600 : 14400));
+      res.end(fs.readFileSync(file));
+    });
+    await new Promise((r) => server.listen(0, r));
+    const url = 'http://localhost:' + server.address().port + '/index.html';
+
+    /* One context for both visits: a fresh one each time would start with
+       an empty cache and the check would pass without proving anything. */
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const pg = await ctx.newPage();
+    const nameOnPage = () => pg.evaluate(() => {
+      const h = document.querySelector('.name');
+      if (!h) return '';
+      const walk = (el) => el.nodeType === 3 ? el.textContent
+        : (el.getAttribute && el.getAttribute('aria-hidden') === 'true') ? ''
+        : [...el.childNodes].map(walk).join('');
+      return walk(h).trim();
+    });
+
+    await pg.goto(url);
+    await pg.waitForTimeout(2500);
+    const before = await nameOnPage();
+
+    /* The edit, as the owner would make it. */
+    const marker = 'Edited ' + Date.now().toString(36);
+    served = real.replace(/name: "[^"]*"/, 'name: "' + marker + '"');
+    const changed = served !== real;
+
+    let navigations = 0;
+    pg.on('framenavigated', (f) => { if (f === pg.mainFrame()) navigations++; });
+    await pg.goto(url);
+    await pg.waitForTimeout(4500);
+    const after = await nameOnPage();
+
+    /* And it must settle rather than reload for ever. */
+    const settled = navigations;
+    await pg.waitForTimeout(3000);
+    const looped = navigations - settled;
+
+    changed && after === marker && looped === 0
+      ? ok(`an edited config.js reaches the reader past a 4-hour cache (was "${before}", now "${after}")`)
+      : bad(!changed ? 'could not edit the served config for the test'
+          : looped !== 0 ? `the page reloaded ${looped} more time(s) after catching up — that is a loop`
+          : `an edited config.js never reached the reader: still "${after}" (wanted "${marker}")`);
+
+    await ctx.close();
+    await new Promise((r) => server.close(r));
+  }
+
   await browser.close();
   console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
   process.exit(failures ? 1 : 0);
